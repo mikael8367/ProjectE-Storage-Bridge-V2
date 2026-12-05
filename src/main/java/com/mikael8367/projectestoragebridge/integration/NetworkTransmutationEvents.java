@@ -214,6 +214,10 @@ public class NetworkTransmutationEvents {
         EntityPlayer player = event.player;
         TransmutationSession session = sessions.get(player.getUniqueID());
         if (session == null) {
+            IKnowledgeProvider provider = player.getCapability(ProjectEAPI.KNOWLEDGE_CAPABILITY, null);
+            if (provider != null && !provider.hasFullKnowledge() && hasPersistedTemporaryKnowledge(player)) {
+                removePersistedTemporaryKnowledge(player, true);
+            }
             return;
         }
 
@@ -261,19 +265,55 @@ public class NetworkTransmutationEvents {
 
     private static void removeTemporaryKnowledge(EntityPlayer player, List<ItemStack> stacks, boolean sync) {
         IKnowledgeProvider provider = player.getCapability(ProjectEAPI.KNOWLEDGE_CAPABILITY, null);
+        boolean cleanupComplete = provider != null;
+
         if (provider != null) {
             for (ItemStack stack : stacks) {
-                // Remove only entries still present; never alter EMC or input-lock stacks here.
-                if (stack != null && !stack.isEmpty() && provider.hasKnowledge(stack)) {
+                if (stack == null || stack.isEmpty() || !provider.hasKnowledge(stack)) {
+                    continue;
+                }
+
+                // ProjectE full-knowledge mode makes hasKnowledge true for every item
+                // and refuses ordinary removals. Keep the ledger for a later retry.
+                if (provider.hasFullKnowledge()) {
+                    cleanupComplete = false;
+                    continue;
+                }
+
+                try {
                     provider.removeKnowledge(stack);
+                    if (provider.hasKnowledge(stack)) {
+                        cleanupComplete = false;
+                        ProjectEStorageBridge.LOGGER.error(
+                            "Não foi possível remover conhecimento temporário {} do jogador {}.",
+                            stack, player.getUniqueID()
+                        );
+                    }
+                } catch (RuntimeException exception) {
+                    cleanupComplete = false;
+                    ProjectEStorageBridge.LOGGER.error(
+                        "Falha ao remover conhecimento temporário {} do jogador {}.",
+                        stack, player.getUniqueID(), exception
+                    );
                 }
             }
 
             if (sync && player instanceof EntityPlayerMP) {
-                provider.sync((EntityPlayerMP) player);
+                try {
+                    provider.sync((EntityPlayerMP) player);
+                } catch (RuntimeException exception) {
+                    ProjectEStorageBridge.LOGGER.error(
+                        "Falha ao sincronizar a limpeza de conhecimento temporário para {}.",
+                        player.getUniqueID(), exception
+                    );
+                }
             }
         }
-        clearPersistedTemporaryKnowledge(player);
+
+        // Never discard the recovery ledger while any owned entry may still remain.
+        if (cleanupComplete) {
+            clearPersistedTemporaryKnowledge(player);
+        }
     }
 
     private static boolean containsEquivalentKnowledge(List<ItemStack> stacks, ItemStack candidate) {
@@ -363,6 +403,20 @@ public class NetworkTransmutationEvents {
 
         modData.setTag(PERSISTED_ITEMS_KEY, list);
         persisted.setTag(PERSISTED_KEY, modData);
+    }
+
+    private static boolean hasPersistedTemporaryKnowledge(EntityPlayer player) {
+        NBTTagCompound root = player.getEntityData();
+        if (!root.hasKey(EntityPlayer.PERSISTED_NBT_TAG)) {
+            return false;
+        }
+        NBTTagCompound persisted = root.getCompoundTag(EntityPlayer.PERSISTED_NBT_TAG);
+        if (!persisted.hasKey(PERSISTED_KEY)) {
+            return false;
+        }
+        NBTTagList list = persisted.getCompoundTag(PERSISTED_KEY)
+            .getTagList(PERSISTED_ITEMS_KEY, net.minecraftforge.common.util.Constants.NBT.TAG_COMPOUND);
+        return list.tagCount() > 0;
     }
 
     private static void removePersistedTemporaryKnowledge(EntityPlayer player, boolean sync) {
