@@ -37,17 +37,29 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           from zipfile import ZipFile
-          from email.parser import BytesParser
 
           jars = list(Path("build/libs").glob("*.jar"))
           if len(jars) != 1:
               raise SystemExit("Expected exactly one mod JAR, found: " + str(jars))
 
           with ZipFile(jars[0]) as jar:
-              manifest = BytesParser().parsebytes(jar.read("META-INF/MANIFEST.MF"))
+              raw_manifest = jar.read("META-INF/MANIFEST.MF").decode("utf-8")
+              # Java manifests fold long attributes onto a continuation line
+              # beginning with one space. Unfold before parsing the attributes.
+              unfolded = raw_manifest.replace("\\r\\n ", "").replace("\\n ", "")
+              attributes = {}
+              for line in unfolded.replace("\\r\\n", "\\n").splitlines():
+                  if ": " in line:
+                      key, value = line.split(": ", 1)
+                      attributes[key.strip().lower()] = value.strip()
+
               expected = "com.mikael8367.projectestoragebridge.coremod.ProjectEStorageBridgeLoadingPlugin"
-              if manifest.get("FMLCorePlugin") != expected:
-                  raise SystemExit("FMLCorePlugin manifest entry is missing or incorrect")
+              if attributes.get("fmlcoreplugin") != expected:
+                  raise SystemExit("FMLCorePlugin manifest entry is missing or incorrect: " + repr(raw_manifest))
+              if attributes.get("fmlcoreplugincontainsfmlmod", "").lower() != "true":
+                  raise SystemExit("FMLCorePluginContainsFMLMod marker is missing")
+              if attributes.get("forceloadasmod", "").lower() != "true":
+                  raise SystemExit("ForceLoadAsMod marker is missing")
 
               required = [
                   "com/mikael8367/projectestoragebridge/coremod/ProjectEStorageBridgeLoadingPlugin.class",

@@ -1,6 +1,9 @@
 package com.mikael8367.projectestoragebridge.coremod;
 
 import org.junit.Test;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
@@ -11,6 +14,7 @@ import org.objectweb.asm.tree.MethodNode;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotSame;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
 
 public class InsertMessageTransformerTest {
@@ -58,6 +62,50 @@ public class InsertMessageTransformerTest {
 
         assertEquals(2, hookCalls);
         assertEquals(0, originalCalls);
+    }
+
+    @Test
+    public void transformsTheActualSimpleStorageNetworkDependencyClass() throws Exception {
+        String resourceName = "mrriegel/storagenetwork/network/InsertMessage$1.class";
+        InputStream input = Thread.currentThread().getContextClassLoader()
+            .getResourceAsStream(resourceName);
+        assertNotNull("The required Simple Storage Network handler class must be on the test classpath", input);
+
+        byte[] original;
+        try (InputStream in = input; ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096];
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                output.write(buffer, 0, read);
+            }
+            original = output.toByteArray();
+        }
+
+        byte[] transformed = new InsertMessageTransformer().transform(
+            TARGET.replace('/', '.'),
+            TARGET.replace('/', '.'),
+            original
+        );
+        assertNotSame("The pinned SSN bytecode must match the expected insertion structure", original, transformed);
+
+        ClassNode node = new ClassNode();
+        new ClassReader(transformed).accept(node, 0);
+        int hookCalls = 0;
+        for (Object methodObject : node.methods) {
+            MethodNode method = (MethodNode) methodObject;
+            if (!"run".equals(method.name)) {
+                continue;
+            }
+            for (AbstractInsnNode instruction : method.instructions.toArray()) {
+                if (instruction instanceof MethodInsnNode) {
+                    MethodInsnNode call = (MethodInsnNode) instruction;
+                    if (HOOK_OWNER.equals(call.owner) && "insertManualStack".equals(call.name)) {
+                        hookCalls++;
+                    }
+                }
+            }
+        }
+        assertEquals("Both left-click and right-click paths must be transformed", 2, hookCalls);
     }
 
     @Test
