@@ -5,6 +5,7 @@ import com.mikael8367.projectestoragebridge.ProjectEStorageBridge;
 import com.mikael8367.projectestoragebridge.block.TileGreenStorageCable;
 import moze_intel.projecte.api.ProjectEAPI;
 import moze_intel.projecte.api.capabilities.IKnowledgeProvider;
+import moze_intel.projecte.api.event.PlayerKnowledgeChangeEvent;
 import moze_intel.projecte.gameObjs.blocks.TransmutationStone;
 import moze_intel.projecte.gameObjs.container.TransmutationContainer;
 import moze_intel.projecte.utils.EMCHelper;
@@ -58,17 +59,23 @@ public class NetworkTransmutationEvents {
             return;
         }
 
+        UUID playerId = player.getUniqueID();
+        // A player may only own one temporary knowledge transaction at a time.
+        if (sessions.containsKey(playerId)) {
+            return;
+        }
+
         INetworkMaster network = TileGreenStorageCable.findAdjacentNetwork(event.getWorld(), tablePos);
         if (network == null) {
             return;
         }
 
         IKnowledgeProvider provider = player.getCapability(ProjectEAPI.KNOWLEDGE_CAPABILITY, null);
-        if (provider == null) {
+        if (provider == null || provider.hasFullKnowledge()) {
             return;
         }
 
-        List<ItemStack> storedStacks;
+        final List<ItemStack> storedStacks;
         try {
             storedStacks = network.getStacks();
         } catch (RuntimeException exception) {
@@ -80,54 +87,89 @@ public class NetworkTransmutationEvents {
             return;
         }
 
-        UUID playerId = player.getUniqueID();
-
-        // A second click must never replace an active session or remove its temporary entries.
-        if (sessions.containsKey(playerId)) {
-            return;
-        }
-
-        // Recover stale temporary knowledge left by an interrupted previous session.
-        removePersistedTemporaryKnowledge(player, true);
-
-        List<ItemStack> addedKnowledge = new ArrayList<>();
+        // ProjectE identifies knowledge by item + metadata, not by NBT.
+        // Deduplicate using the same identity rule to avoid redundant mutations/events.
         List<ItemStack> uniqueCandidates = new ArrayList<>();
         for (ItemStack storedStack : storedStacks) {
             ItemStack transmutable = normalizeForTransmutation(storedStack);
             if (transmutable.isEmpty() || provider.hasKnowledge(transmutable)
-                || containsEquivalentStack(uniqueCandidates, transmutable)) {
+                || containsEquivalentKnowledge(uniqueCandidates, transmutable)) {
                 continue;
             }
             uniqueCandidates.add(transmutable.copy());
         }
 
-        // Only publish entries after ProjectE confirms they were newly learned.
-        try {
-            for (ItemStack transmutable : uniqueCandidates) {
-                if (provider.addKnowledge(transmutable.copy())) {
-                    addedKnowledge.add(transmutable.copy());
-                }
-            }
-        } catch (RuntimeException exception) {
-            // Roll back only knowledge granted by this attempt; never touch pre-existing knowledge.
-            removeTemporaryKnowledge(player, addedKnowledge, true);
-            ProjectEStorageBridge.LOGGER.warn("Falha ao registrar conhecimento temporário da rede.", exception);
-            return;
-        }
-
-        if (addedKnowledge.isEmpty()) {
+        if (uniqueCandidates.isEmpty()) {
             return;
         }
 
         TransmutationSession session = new TransmutationSession(
-            addedKnowledge,
+            new ArrayList<ItemStack>(),
+            player,
             player.openContainer,
             player.world.getTotalWorldTime()
         );
         sessions.put(playerId, session);
 
-        savePersistedTemporaryKnowledge(player, addedKnowledge);
-        provider.sync((EntityPlayerMP) player);
+        // Persist an empty ownership ledger before the first knowledge mutation.
+        // The ledger is updated synchronously from ProjectE's knowledge-change event.
+        try {
+            removePersistedTemporaryKnowledge(player, true);
+            savePersistedTemporaryKnowledge(player, session.addedKnowledge);
+
+            long emcBefore = provider.getEmc();
+            List<ItemStack> inputLocksBefore = copyInputLocks(provider);
+
+            for (ItemStack transmutable : uniqueCandidates) {
+                session.pendingKnowledge = transmutable.copy();
+                boolean learned;
+                try {
+                    learned = provider.addKnowledge(transmutable.copy());
+                } finally {
+                    session.pendingKnowledge = ItemStack.EMPTY;
+                }
+
+                // Fallback for compatible providers that do not fire ProjectE's event.
+                if (learned) {
+                    recordTemporaryKnowledge(player, session, transmutable);
+                }
+            }
+
+            // Knowledge registration must never alter EMC or the ProjectE input/Klein-star slots.
+            if (provider.getEmc() != emcBefore || !inputLocksMatch(provider, inputLocksBefore)) {
+                ProjectEStorageBridge.LOGGER.error(
+                    "EMC safety invariant failed while registering temporary network knowledge for player {}. "
+                        + "The bridge does not modify EMC; temporary knowledge will be rolled back.",
+                    playerId
+                );
+                finishSession(player, session, true);
+                return;
+            }
+
+            if (session.addedKnowledge.isEmpty()) {
+                sessions.remove(playerId);
+                clearPersistedTemporaryKnowledge(player);
+                return;
+            }
+
+            provider.sync((EntityPlayerMP) player);
+        } catch (RuntimeException exception) {
+            session.pendingKnowledge = ItemStack.EMPTY;
+            finishSession(player, session, true);
+            ProjectEStorageBridge.LOGGER.error("Falha ao abrir a sessão segura de transmutação da rede.", exception);
+        }
+    }
+
+    @SubscribeEvent
+    public void onProjectEKnowledgeChanged(PlayerKnowledgeChangeEvent event) {
+        TransmutationSession session = sessions.get(event.getPlayerUUID());
+        if (session == null || session.pendingKnowledge.isEmpty()) {
+            return;
+        }
+
+        // ProjectE fires this event synchronously after addKnowledge changes the provider.
+        // Recording here closes the crash window between the capability mutation and NBT save.
+        recordTemporaryKnowledge(session.player, session, session.pendingKnowledge);
     }
 
     @SubscribeEvent
@@ -221,7 +263,10 @@ public class NetworkTransmutationEvents {
         IKnowledgeProvider provider = player.getCapability(ProjectEAPI.KNOWLEDGE_CAPABILITY, null);
         if (provider != null) {
             for (ItemStack stack : stacks) {
-                provider.removeKnowledge(stack);
+                // Remove only entries still present; never alter EMC or input-lock stacks here.
+                if (stack != null && !stack.isEmpty() && provider.hasKnowledge(stack)) {
+                    provider.removeKnowledge(stack);
+                }
             }
 
             if (sync && player instanceof EntityPlayerMP) {
@@ -231,14 +276,57 @@ public class NetworkTransmutationEvents {
         clearPersistedTemporaryKnowledge(player);
     }
 
-    private static boolean containsEquivalentStack(List<ItemStack> stacks, ItemStack candidate) {
+    private static boolean containsEquivalentKnowledge(List<ItemStack> stacks, ItemStack candidate) {
         for (ItemStack existing : stacks) {
-            if (ItemStack.areItemsEqual(existing, candidate)
-                && ItemStack.areItemStackTagsEqual(existing, candidate)) {
+            if (ItemHelper.basicAreStacksEqual(existing, candidate)) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static void recordTemporaryKnowledge(EntityPlayer player, TransmutationSession session, ItemStack stack) {
+        if (player == null || stack == null || stack.isEmpty()) {
+            return;
+        }
+
+        IKnowledgeProvider provider = player.getCapability(ProjectEAPI.KNOWLEDGE_CAPABILITY, null);
+        if (provider == null || !provider.hasKnowledge(stack)
+            || containsEquivalentKnowledge(session.addedKnowledge, stack)) {
+            return;
+        }
+
+        session.addedKnowledge.add(stack.copy());
+        savePersistedTemporaryKnowledge(player, session.addedKnowledge);
+    }
+
+    private static List<ItemStack> copyInputLocks(IKnowledgeProvider provider) {
+        List<ItemStack> result = new ArrayList<>();
+        if (provider == null || provider.getInputAndLocks() == null) {
+            return result;
+        }
+
+        for (int slot = 0; slot < provider.getInputAndLocks().getSlots(); slot++) {
+            ItemStack stack = provider.getInputAndLocks().getStackInSlot(slot);
+            result.add(stack.isEmpty() ? ItemStack.EMPTY : stack.copy());
+        }
+        return result;
+    }
+
+    private static boolean inputLocksMatch(IKnowledgeProvider provider, List<ItemStack> expected) {
+        if (provider == null || provider.getInputAndLocks() == null
+            || provider.getInputAndLocks().getSlots() != expected.size()) {
+            return false;
+        }
+
+        for (int slot = 0; slot < expected.size(); slot++) {
+            ItemStack current = provider.getInputAndLocks().getStackInSlot(slot);
+            ItemStack before = expected.get(slot);
+            if (!ItemStack.areItemStacksEqual(current, before)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static ItemStack normalizeForTransmutation(ItemStack source) {
@@ -321,12 +409,16 @@ public class NetworkTransmutationEvents {
 
     private static final class TransmutationSession {
         private final List<ItemStack> addedKnowledge;
+        private final EntityPlayer player;
         private final Container previousContainer;
         private final long createdAt;
+        private ItemStack pendingKnowledge = ItemStack.EMPTY;
         private Container openedContainer;
 
-        private TransmutationSession(List<ItemStack> addedKnowledge, Container previousContainer, long createdAt) {
+        private TransmutationSession(List<ItemStack> addedKnowledge, EntityPlayer player,
+                                     Container previousContainer, long createdAt) {
             this.addedKnowledge = addedKnowledge;
+            this.player = player;
             this.previousContainer = previousContainer;
             this.createdAt = createdAt;
         }
