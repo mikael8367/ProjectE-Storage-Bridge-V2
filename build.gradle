@@ -6,11 +6,11 @@ buildscript {
         mavenCentral()
     }
     dependencies {
-        classpath "net.minecraftforge.gradle:ForgeGradle:2.3-SNAPSHOT"
+        classpath "net.minecraftforge.gradle:ForgeGradle:3.+"
     }
 }
 
-apply plugin: "net.minecraftforge.gradle.forge"
+apply plugin: "net.minecraftforge.gradle"
 
 version = project.mod_version
 group = project.mod_group
@@ -20,9 +20,7 @@ sourceCompatibility = JavaVersion.VERSION_1_8
 targetCompatibility = JavaVersion.VERSION_1_8
 
 minecraft {
-    version = "${project.minecraft_version}-${project.forge_version}"
-    runDir = "run"
-    mappings = project.mappings
+    mappings channel: project.mappings_channel, version: project.mappings_version
 }
 
 repositories {
@@ -30,7 +28,13 @@ repositories {
 }
 
 dependencies {
+    minecraft "net.minecraftforge:forge:${project.minecraft_version}-${project.forge_version}"
+
     // ProjectE e Simple Storage Network serão adicionados na etapa de integração.
+}
+
+compileJava {
+    options.encoding = "UTF-8"
 }
 
 processResources {
