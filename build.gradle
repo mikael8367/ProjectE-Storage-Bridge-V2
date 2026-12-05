@@ -31,11 +31,18 @@ repositories {
 }
 
 dependencies {
-    minecraft "net.minecraftforge:forge:${project.minecraft_version}-${project.forge_version}"
+    def forgeCoordinate = "net.minecraftforge:forge:" + project.minecraft_version + "-" + project.forge_version
+    minecraft forgeCoordinate
 
     // APIs oficiais das versões 1.12.2.
     implementation fg.deobf("curse.maven:projecte-226410:2702991")
     implementation fg.deobf("curse.maven:simple-storage-network-268495:8444906")
+
+    // Forge supplies ASM at runtime; compileOnly avoids packaging duplicate ASM classes.
+    compileOnly "org.ow2.asm:asm:5.2"
+    compileOnly "org.ow2.asm:asm-tree:5.2"
+
+    testImplementation "junit:junit:4.13.2"
 }
 
 compileJava {
@@ -68,7 +75,10 @@ jar {
             "Implementation-Title": project.name,
             "Implementation-Version": project.version,
             "Implementation-Vendor": "mikael8367",
-            "Implementation-Timestamp": new Date().format("yyyy-MM-dd'T'HH:mm:ssZ")
+            "Implementation-Timestamp": new Date().format("yyyy-MM-dd'T'HH:mm:ssZ"),
+            "FMLCorePlugin": "com.mikael8367.projectestoragebridge.coremod.ProjectEStorageBridgeLoadingPlugin",
+            "FMLCorePluginContainsFMLMod": "true",
+            "ForceLoadAsMod": "true"
         ])
     }
 }
