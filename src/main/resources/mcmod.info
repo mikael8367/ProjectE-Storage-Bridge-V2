@@ -11,6 +11,21 @@
     "credits": "",
     "logoFile": "",
     "screenshots": [],
-    "dependencies": []
+    "dependencies": [
+      {
+        "modid": "projecte",
+        "mandatory": true,
+        "versionRange": "",
+        "name": "ProjectE",
+        "ordering": "AFTER"
+      },
+      {
+        "modid": "storagenetwork",
+        "mandatory": true,
+        "versionRange": "",
+        "name": "Simple Storage Network",
+        "ordering": "AFTER"
+      }
+    ]
   }
 ]
