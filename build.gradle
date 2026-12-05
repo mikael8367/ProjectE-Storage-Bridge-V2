@@ -10,7 +10,7 @@ buildscript {
     }
 }
 
-apply plugin: "net.minecraftforge.gradle"
+apply plugin: "net.minecraftforge.gradle.forge"
 
 version = project.mod_version
 group = project.mod_group
