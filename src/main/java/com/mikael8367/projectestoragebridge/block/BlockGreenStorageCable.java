@@ -3,6 +3,7 @@ package com.mikael8367.projectestoragebridge.block;
 import net.minecraft.block.Block;
 import net.minecraft.block.SoundType;
 import net.minecraft.block.material.Material;
+import net.minecraft.creativetab.CreativeTabs;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.BlockPos;
@@ -20,8 +21,8 @@ public class BlockGreenStorageCable extends Block implements net.minecraft.block
         setHardness(1.5F);
         setResistance(6.0F);
         setSoundType(SoundType.METAL);
-        setCreativeTab(net.minecraft.creativetabs.CreativeTabs.REDSTONE);
-        setTranslationKey("green_storage_cable");
+        setCreativeTab(CreativeTabs.REDSTONE);
+        setUnlocalizedName("green_storage_cable");
     }
 
     @Override
