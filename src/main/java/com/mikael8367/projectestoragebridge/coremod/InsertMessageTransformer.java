@@ -46,7 +46,8 @@ public final class InsertMessageTransformer implements IClassTransformer {
             new ClassReader(basicClass).accept(classNode, ClassReader.EXPAND_FRAMES);
 
             FieldNode playerField = null;
-            for (FieldNode field : classNode.fields) {
+            for (Object fieldObject : classNode.fields) {
+                FieldNode field = (FieldNode) fieldObject;
                 if (PLAYER_DESC.equals(field.desc)) {
                     if (playerField != null) {
                         System.err.println(
@@ -70,7 +71,8 @@ public final class InsertMessageTransformer implements IClassTransformer {
             int transformedCalls = 0;
             int alreadyTransformedCalls = 0;
 
-            for (MethodNode method : classNode.methods) {
+            for (Object methodObject : classNode.methods) {
+                MethodNode method = (MethodNode) methodObject;
                 if (!"run".equals(method.name) || !"()V".equals(method.desc)) {
                     continue;
                 }

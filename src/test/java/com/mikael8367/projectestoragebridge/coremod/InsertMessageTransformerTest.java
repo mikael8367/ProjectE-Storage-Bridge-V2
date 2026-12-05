@@ -38,7 +38,8 @@ public class InsertMessageTransformerTest {
 
         int hookCalls = 0;
         int originalCalls = 0;
-        for (MethodNode method : node.methods) {
+        for (Object methodObject : node.methods) {
+            MethodNode method = (MethodNode) methodObject;
             if (!"run".equals(method.name)) {
                 continue;
             }
