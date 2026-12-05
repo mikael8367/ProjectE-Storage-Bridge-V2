@@ -24,24 +24,15 @@ public class TileGreenStorageCable extends TileConnectable implements ITickable 
             return;
         }
 
-        if (hasMasterTile()) {
+        refreshTimer++;
+        if (refreshTimer < 10) {
             return;
         }
+        refreshTimer = 0;
 
-        if (--refreshTimer > 0) {
-            return;
+        if (getNetworkMaster() == null) {
+            refreshAdjacentNetworks(world, pos);
         }
-        refreshTimer = 10;
-
-        refreshAdjacentNetworks(world, pos);
-    }
-
-    private boolean hasMasterTile() {
-        DimPos masterPos = getMaster();
-        if (masterPos == null || !masterPos.isLoaded()) {
-            return false;
-        }
-        return masterPos.getTileEntity(TileMaster.class) != null;
     }
 
     public INetworkMaster getNetworkMaster() {
@@ -120,7 +111,10 @@ public class TileGreenStorageCable extends TileConnectable implements ITickable 
 
             TileMaster master = masterPos.getTileEntity(TileMaster.class);
             if (master != null) {
-                master.refreshNetwork();
+                Set<DimPos> activeConnectables = master.getConnectablePositions();
+                if (activeConnectables != null && activeConnectables.contains(connectable.getPos())) {
+                    master.refreshNetwork();
+                }
             }
         }
     }
