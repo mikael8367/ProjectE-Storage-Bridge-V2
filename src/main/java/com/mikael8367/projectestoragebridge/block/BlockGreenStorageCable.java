@@ -1,6 +1,5 @@
 package com.mikael8367.projectestoragebridge.block;
 
-import com.mikael8367.projectestoragebridge.ModInfo;
 import net.minecraft.block.Block;
 import net.minecraft.block.SoundType;
 import net.minecraft.block.material.Material;
@@ -10,7 +9,6 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
 import net.minecraft.tileentity.TileEntity;
-import net.minecraftforge.common.util.ITickable;
 
 public class BlockGreenStorageCable extends Block implements net.minecraft.block.ITileEntityProvider {
 
