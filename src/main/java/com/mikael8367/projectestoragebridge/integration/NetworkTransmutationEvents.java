@@ -38,8 +38,10 @@ public class NetworkTransmutationEvents {
     private static final String PERSISTED_KEY = ModInfo.MOD_ID;
     private static final String PERSISTED_ITEMS_KEY = "temporary_network_knowledge";
     private static final int PENDING_OPEN_TIMEOUT_TICKS = 5;
+    private static final int CLEANUP_RETRY_INTERVAL_TICKS = 100;
 
     private final Map<UUID, TransmutationSession> sessions = new HashMap<>();
+    private final Map<UUID, Long> cleanupRetryAt = new HashMap<>();
 
     @SubscribeEvent
     public void onTransmutationTableRightClick(PlayerInteractEvent.RightClickBlock event) {
@@ -216,7 +218,18 @@ public class NetworkTransmutationEvents {
         if (session == null) {
             IKnowledgeProvider provider = player.getCapability(ProjectEAPI.KNOWLEDGE_CAPABILITY, null);
             if (provider != null && !provider.hasFullKnowledge() && hasPersistedTemporaryKnowledge(player)) {
-                removePersistedTemporaryKnowledge(player, true);
+                UUID playerId = player.getUniqueID();
+                long now = player.world.getTotalWorldTime();
+                Long retryAt = cleanupRetryAt.get(playerId);
+                if (retryAt == null || now >= retryAt) {
+                    cleanupRetryAt.put(playerId, now + CLEANUP_RETRY_INTERVAL_TICKS);
+                    removePersistedTemporaryKnowledge(player, true);
+                    if (!hasPersistedTemporaryKnowledge(player)) {
+                        cleanupRetryAt.remove(playerId);
+                    }
+                }
+            } else {
+                cleanupRetryAt.remove(player.getUniqueID());
             }
             return;
         }
@@ -242,6 +255,7 @@ public class NetworkTransmutationEvents {
     @SubscribeEvent
     public void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         EntityPlayer player = event.player;
+        cleanupRetryAt.remove(player.getUniqueID());
         TransmutationSession session = sessions.remove(player.getUniqueID());
         if (session != null) {
             removeTemporaryKnowledge(player, session.addedKnowledge, false);
@@ -252,6 +266,7 @@ public class NetworkTransmutationEvents {
 
     @SubscribeEvent
     public void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
+        cleanupRetryAt.remove(event.player.getUniqueID());
         removePersistedTemporaryKnowledge(event.player, true);
     }
 
