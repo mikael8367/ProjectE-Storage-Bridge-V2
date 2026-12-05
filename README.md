@@ -1,6 +1,6 @@
 # ProjectE Storage Bridge
 
-Mod para Minecraft **1.12.2**, baseado em **Minecraft Forge 14.23.5.2864** e **Java 8**.
+Mod para Minecraft **1.12.2**, baseado em **Minecraft Forge 14.23.5.2860** e **Java 8**.
 
 ## Estado atual
 
