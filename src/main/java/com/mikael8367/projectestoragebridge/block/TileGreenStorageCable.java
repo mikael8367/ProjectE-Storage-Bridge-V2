@@ -12,6 +12,7 @@ import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ITickable;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
+import java.util.Set;
 
 public class TileGreenStorageCable extends TileConnectable implements ITickable {
 
@@ -27,21 +28,16 @@ public class TileGreenStorageCable extends TileConnectable implements ITickable 
             return;
         }
 
-        refreshTimer++;
-        if (refreshTimer < 10) {
+        if (--refreshTimer > 0) {
             return;
         }
-        refreshTimer = 0;
+        refreshTimer = 10;
 
         refreshAdjacentNetworks(world, pos);
     }
 
     private boolean hasLiveMaster() {
-        DimPos masterPos = getMaster();
-        if (masterPos == null || !masterPos.isLoaded()) {
-            return false;
-        }
-        return masterPos.getTileEntity(TileMaster.class) != null;
+        return getNetworkMaster() != null;
     }
 
     public INetworkMaster getNetworkMaster() {
@@ -49,7 +45,18 @@ public class TileGreenStorageCable extends TileConnectable implements ITickable 
         if (masterPos == null || !masterPos.isLoaded()) {
             return null;
         }
-        return masterPos.getTileEntity(INetworkMaster.class);
+
+        TileMaster master = masterPos.getTileEntity(TileMaster.class);
+        if (master == null) {
+            return null;
+        }
+
+        Set<DimPos> activeConnectables = master.getConnectablePositions();
+        if (activeConnectables == null || !activeConnectables.contains(getDimPos())) {
+            return null;
+        }
+
+        return master;
     }
 
     public static INetworkMaster findAdjacentNetwork(World world, BlockPos tablePos) {

@@ -156,12 +156,24 @@ public class NetworkTransmutationEvents {
 
         EntityPlayer player = event.player;
         TransmutationSession session = sessions.get(player.getUniqueID());
-        if (session == null || session.openedContainer != null) {
+        if (session == null) {
             return;
         }
 
-        long age = player.world.getTotalWorldTime() - session.createdAt;
-        if (age > PENDING_OPEN_TIMEOUT_TICKS) {
+        if (session.openedContainer == null) {
+            if (player.openContainer instanceof TransmutationContainer) {
+                session.openedContainer = player.openContainer;
+                return;
+            }
+
+            long age = player.world.getTotalWorldTime() - session.createdAt;
+            if (age > PENDING_OPEN_TIMEOUT_TICKS) {
+                finishSession(player, session, true);
+            }
+            return;
+        }
+
+        if (player.openContainer != session.openedContainer) {
             finishSession(player, session, true);
         }
     }
