@@ -81,23 +81,38 @@ public class NetworkTransmutationEvents {
         }
 
         UUID playerId = player.getUniqueID();
-        TransmutationSession previousSession = sessions.remove(playerId);
-        if (previousSession != null) {
-            removeTemporaryKnowledge(player, previousSession.addedKnowledge, true);
-        } else {
-            removePersistedTemporaryKnowledge(player, true);
+
+        // A second click must never replace an active session or remove its temporary entries.
+        if (sessions.containsKey(playerId)) {
+            return;
         }
 
+        // Recover stale temporary knowledge left by an interrupted previous session.
+        removePersistedTemporaryKnowledge(player, true);
+
         List<ItemStack> addedKnowledge = new ArrayList<>();
+        List<ItemStack> uniqueCandidates = new ArrayList<>();
         for (ItemStack storedStack : storedStacks) {
             ItemStack transmutable = normalizeForTransmutation(storedStack);
-            if (transmutable.isEmpty() || provider.hasKnowledge(transmutable)) {
+            if (transmutable.isEmpty() || provider.hasKnowledge(transmutable)
+                || containsEquivalentStack(uniqueCandidates, transmutable)) {
                 continue;
             }
+            uniqueCandidates.add(transmutable.copy());
+        }
 
-            if (provider.addKnowledge(transmutable.copy())) {
-                addedKnowledge.add(transmutable.copy());
+        // Only publish entries after ProjectE confirms they were newly learned.
+        try {
+            for (ItemStack transmutable : uniqueCandidates) {
+                if (provider.addKnowledge(transmutable.copy())) {
+                    addedKnowledge.add(transmutable.copy());
+                }
             }
+        } catch (RuntimeException exception) {
+            // Roll back only knowledge granted by this attempt; never touch pre-existing knowledge.
+            removeTemporaryKnowledge(player, addedKnowledge, true);
+            ProjectEStorageBridge.LOGGER.warn("Falha ao registrar conhecimento temporário da rede.", exception);
+            return;
         }
 
         if (addedKnowledge.isEmpty()) {
@@ -214,6 +229,16 @@ public class NetworkTransmutationEvents {
             }
         }
         clearPersistedTemporaryKnowledge(player);
+    }
+
+    private static boolean containsEquivalentStack(List<ItemStack> stacks, ItemStack candidate) {
+        for (ItemStack existing : stacks) {
+            if (ItemStack.areItemsEqual(existing, candidate)
+                && ItemStack.areItemStackTagsEqual(existing, candidate)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static ItemStack normalizeForTransmutation(ItemStack source) {
