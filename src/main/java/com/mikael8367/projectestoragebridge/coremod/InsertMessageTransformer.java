@@ -1,9 +1,12 @@
 package com.mikael8367.projectestoragebridge.coremod;
 
 import net.minecraft.launchwrapper.IClassTransformer;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.item.ItemStack;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldNode;
@@ -21,18 +24,10 @@ public final class InsertMessageTransformer implements IClassTransformer {
 
     private static final String TARGET =
         "mrriegel.storagenetwork.network.InsertMessage$1";
-    private static final String PLAYER_DESC =
-        "Lnet/minecraft/entity/player/EntityPlayerMP;";
     private static final String TILE_MASTER =
         "mrriegel/storagenetwork/block/master/TileMaster";
-    private static final String ITEM_STACK =
-        "Lnet/minecraft/item/ItemStack;";
     private static final String HOOK_OWNER =
         "com/mikael8367/projectestoragebridge/integration/ManualNetworkEmcHooks";
-    private static final String HOOK_DESC =
-        "(Lmrriegel/storagenetwork/block/master/TileMaster;"
-            + "Lnet/minecraft/item/ItemStack;Z"
-            + "Lnet/minecraft/entity/player/EntityPlayerMP;)I";
 
     @Override
     public byte[] transform(String name, String transformedName, byte[] basicClass) {
@@ -42,13 +37,25 @@ public final class InsertMessageTransformer implements IClassTransformer {
         }
 
         try {
+            // Use descriptors from runtime Class objects. ForgeGradle reobfuscates
+            // Minecraft class references in this mod JAR for production.
+            final String playerDescriptor = Type.getDescriptor(EntityPlayerMP.class);
+            final String itemStackDescriptor = Type.getDescriptor(ItemStack.class);
+            final String hookDescriptor = Type.getMethodDescriptor(
+                Type.INT_TYPE,
+                Type.getObjectType(TILE_MASTER),
+                Type.getType(ItemStack.class),
+                Type.BOOLEAN_TYPE,
+                Type.getType(EntityPlayerMP.class)
+            );
+
             ClassNode classNode = new ClassNode();
             new ClassReader(basicClass).accept(classNode, ClassReader.EXPAND_FRAMES);
 
             FieldNode playerField = null;
             for (Object fieldObject : classNode.fields) {
                 FieldNode field = (FieldNode) fieldObject;
-                if (PLAYER_DESC.equals(field.desc)) {
+                if (playerDescriptor.equals(field.desc)) {
                     if (playerField != null) {
                         System.err.println(
                             "[ProjectE Storage Bridge] More than one captured player field; "
@@ -87,12 +94,12 @@ public final class InsertMessageTransformer implements IClassTransformer {
                         if (Opcodes.INVOKESTATIC == call.getOpcode()
                             && HOOK_OWNER.equals(call.owner)
                             && "insertManualStack".equals(call.name)
-                            && HOOK_DESC.equals(call.desc)) {
+                            && hookDescriptor.equals(call.desc)) {
                             alreadyTransformedCalls++;
                         } else if (Opcodes.INVOKEVIRTUAL == call.getOpcode()
                             && TILE_MASTER.equals(call.owner)
                             && "insertStack".equals(call.name)
-                            && ("(" + ITEM_STACK + "Z)I").equals(call.desc)) {
+                            && ("(" + itemStackDescriptor + "Z)I").equals(call.desc)) {
 
                             InsnList loadPlayer = new InsnList();
                             loadPlayer.add(new VarInsnNode(Opcodes.ALOAD, 0));
@@ -107,7 +114,7 @@ public final class InsertMessageTransformer implements IClassTransformer {
                                 Opcodes.INVOKESTATIC,
                                 HOOK_OWNER,
                                 "insertManualStack",
-                                HOOK_DESC,
+                                hookDescriptor,
                                 false
                             ));
                             transformedCalls++;
