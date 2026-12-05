@@ -24,10 +24,10 @@ jobs:
           distribution: temurin
           java-version: '8'
 
-      - name: Set up Gradle 4.10.3
+      - name: Set up Gradle 5.6.4
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '4.10.3'
+          gradle-version: '5.6.4'
 
       - name: Build mod
         run: gradle --no-daemon build
