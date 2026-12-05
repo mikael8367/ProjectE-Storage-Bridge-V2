@@ -44,11 +44,17 @@ jobs:
 
           with ZipFile(jars[0]) as jar:
               raw_manifest = jar.read("META-INF/MANIFEST.MF").decode("utf-8")
-              # Java manifests fold long attributes onto a continuation line
-              # beginning with one space. Unfold before parsing the attributes.
-              unfolded = raw_manifest.replace("\\r\\n ", "").replace("\\n ", "")
+              # Java manifests fold long attributes onto continuation lines
+              # beginning with one space. Join each continuation to its header.
+              unfolded_lines = []
+              for line in raw_manifest.splitlines():
+                  if line.startswith(" ") and unfolded_lines:
+                      unfolded_lines[-1] += line[1:]
+                  else:
+                      unfolded_lines.append(line)
+
               attributes = {}
-              for line in unfolded.replace("\\r\\n", "\\n").splitlines():
+              for line in unfolded_lines:
                   if ": " in line:
                       key, value = line.split(": ", 1)
                       attributes[key.strip().lower()] = value.strip()
