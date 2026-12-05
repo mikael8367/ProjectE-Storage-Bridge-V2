@@ -1,6 +1,6 @@
 # ProjectE Storage Bridge
 
-Mod para Minecraft **1.12.2**, baseado em **Minecraft Forge 14.23.5.2860** e **Java 8**.
+Mod para Minecraft **1.12.2**, baseado em **Minecraft Forge 14.23.5.2864** e **Java 8**.
 
 ## Estado atual
 
@@ -8,7 +8,7 @@ Este repositório contém somente a estrutura inicial do mod Forge. A integraç�
 
 ## Compilação
 
-O projeto usa ForgeGradle 2.3 e Gradle 4.10.3 com Java 8.
+O projeto usa ForgeGradle 3.x e Gradle 5.6.4 com Java 8.
 
 ```bash
 gradle --no-daemon build
