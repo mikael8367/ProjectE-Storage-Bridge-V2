@@ -1,0 +1,16 @@
+[
+  {
+    "modid": "projectestoragebridge",
+    "name": "ProjectE Storage Bridge",
+    "description": "Bridge mod for connecting ProjectE and Simple Storage Network.",
+    "version": "${version}",
+    "mcversion": "${mcversion}",
+    "url": "",
+    "updateUrl": "",
+    "authorList": ["mikael8367"],
+    "credits": "",
+    "logoFile": "",
+    "screenshots": [],
+    "dependencies": []
+  }
+]
