@@ -51,6 +51,18 @@ public class BlockGreenStorageCable extends Block implements net.minecraft.block
     }
 
     @Override
+    public void onBlockAdded(World world, BlockPos pos, IBlockState state) {
+        super.onBlockAdded(world, pos, state);
+        TileGreenStorageCable.refreshAdjacentNetworks(world, pos);
+    }
+
+    @Override
+    public void neighborChanged(IBlockState state, World world, BlockPos pos, Block neighborBlock, BlockPos fromPos) {
+        super.neighborChanged(state, world, pos, neighborBlock, fromPos);
+        TileGreenStorageCable.refreshAdjacentNetworks(world, pos);
+    }
+
+    @Override
     public void breakBlock(World world, BlockPos pos, IBlockState state) {
         TileGreenStorageCable.refreshAdjacentNetworks(world, pos);
         super.breakBlock(world, pos, state);
