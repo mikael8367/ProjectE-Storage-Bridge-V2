@@ -25,12 +25,17 @@ minecraft {
 
 repositories {
     mavenCentral()
+    maven {
+        url = "https://www.cursemaven.com"
+    }
 }
 
 dependencies {
     minecraft "net.minecraftforge:forge:${project.minecraft_version}-${project.forge_version}"
 
-    // ProjectE e Simple Storage Network serão adicionados na etapa de integração.
+    // APIs oficiais das versões 1.12.2.
+    implementation fg.deobf("curse.maven:projecte-226410:2702991")
+    implementation fg.deobf("curse.maven:simple-storage-network-268495:8444906")
 }
 
 compileJava {
