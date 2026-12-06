@@ -73,6 +73,7 @@ jobs:
                   "com/mikael8367/projectestoragebridge/coremod/InsertMessageTransformer.class",
                   "com/mikael8367/projectestoragebridge/integration/ManualNetworkEmcHooks.class",
                   "com/mikael8367/projectestoragebridge/integration/VirtualKnowledgeNetworkHooks.class",
+                  "com/mikael8367/projectestoragebridge/integration/VirtualKnowledgeStackList.class",
                   "assets/projectestoragebridge/blockstates/green_storage_cable.json",
                   "assets/projectestoragebridge/models/block/green_storage_cable_core.json",
                   "assets/projectestoragebridge/models/block/green_storage_cable_arm.json",
