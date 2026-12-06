@@ -60,12 +60,11 @@ public final class InsertMessageTransformer implements IClassTransformer {
             return basicClass;
         }
 
-        if (matches(SHIFT_CLICK_TARGET, name, transformedName)) {
-            return transformShiftClick(basicClass);
-        }
-
-        if (matches(CURSOR_TARGET, name, transformedName)) {
-            return transformCursorInsert(basicClass);
+        // Keep manual insertion entirely native while EMC conversion is disabled.
+        // Retrying an insertion after a partial failure can duplicate items.
+        if (matches(SHIFT_CLICK_TARGET, name, transformedName)
+            || matches(CURSOR_TARGET, name, transformedName)) {
+            return basicClass;
         }
 
         if (matches(REQUEST_TARGET, name, transformedName)) {
