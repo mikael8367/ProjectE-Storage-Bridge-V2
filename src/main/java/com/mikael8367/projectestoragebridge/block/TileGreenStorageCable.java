@@ -77,6 +77,34 @@ public class TileGreenStorageCable extends TileConnectable implements ITickable 
         return null;
     }
 
+    /**
+     * True only when this exact SSN master network contains a bridge cable.
+     * This prevents the coremod hooks from exposing a player's virtual EMC stock
+     * in unrelated Simple Storage Network terminals elsewhere in the world.
+     */
+    public static boolean networkContainsBridgeCable(TileMaster master) {
+        if (master == null || master.getWorld() == null || master.getWorld().isRemote) {
+            return false;
+        }
+
+        Set<DimPos> positions = master.getConnectablePositions();
+        if (positions == null || positions.isEmpty()) {
+            return false;
+        }
+
+        for (DimPos position : positions) {
+            if (position == null || !position.isLoaded()) {
+                continue;
+            }
+
+            TileEntity connected = position.getTileEntity(TileEntity.class);
+            if (connected instanceof TileGreenStorageCable) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static void refreshAdjacentNetworks(World world, BlockPos cablePos) {
         if (world == null || world.isRemote || cablePos == null) {
             return;
