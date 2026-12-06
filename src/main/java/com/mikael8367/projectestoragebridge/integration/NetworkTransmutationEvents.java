@@ -389,7 +389,6 @@ public class NetworkTransmutationEvents {
         }
 
         if (session == null) {
-            UUID playerId = player.getUniqueID();
             final boolean hasLedger;
             try {
                 hasLedger = hasPersistedTemporaryKnowledge(player);
