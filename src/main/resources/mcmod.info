@@ -3,8 +3,8 @@
     "modid": "projectestoragebridge",
     "name": "ProjectE Storage Bridge",
     "description": "Bridge mod for connecting ProjectE and Simple Storage Network.",
-    "version": "${version}",
-    "mcversion": "${mcversion}",
+    "version": "1.2.1",
+    "mcversion": "1.12.2",
     "url": "",
     "updateUrl": "",
     "authorList": ["mikael8367"],
@@ -15,14 +15,14 @@
       {
         "modid": "projecte",
         "mandatory": true,
-        "versionRange": "",
+        "versionRange": "[1.12.2-PE1.4.1,1.12.2-PE1.4.1]",
         "name": "ProjectE",
         "ordering": "AFTER"
       },
       {
         "modid": "storagenetwork",
         "mandatory": true,
-        "versionRange": "",
+        "versionRange": "[2.0.1,2.0.1]",
         "name": "Simple Storage Network",
         "ordering": "AFTER"
       }
