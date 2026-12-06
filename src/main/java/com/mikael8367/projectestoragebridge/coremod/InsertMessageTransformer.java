@@ -43,7 +43,7 @@ public final class InsertMessageTransformer implements IClassTransformer {
     private static final String FAST_REMOTE_CONTAINER_TARGET =
         "mrriegel.storagenetwork.gui.fb.ContainerFastRemote";
     private static final String INVENTORY_CONTAINER_TARGET =
-        "mrriegel.storagenetwork.gui.ContainerInventory";
+        "mrriegel.storagenetwork.block.inventory.ContainerInventory";
     private static final String TILE_MASTER =
         "mrriegel/storagenetwork/block/master/TileMaster";
     private static final String TILE_MASTER_DESC = "L" + TILE_MASTER + ";";
