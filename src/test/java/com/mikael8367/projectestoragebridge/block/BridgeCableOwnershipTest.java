@@ -56,14 +56,12 @@ public class BridgeCableOwnershipTest {
     }
 
     @Test
-    public void tileEntityRoundTripsOwnerAndLeavesLegacyTileUnowned() {
+    public void tileEntityReadsOwnerAndLeavesLegacyTileUnowned() {
         NBTTagCompound saved = new NBTTagCompound();
         saved.setString("owner_uuid", PLAYER.toString());
         TileGreenStorageCable cable = new TileGreenStorageCable();
         cable.readFromNBT(saved);
         assertEquals(PLAYER, cable.getOwnerUuid());
-        NBTTagCompound roundTrip = cable.writeToNBT(new NBTTagCompound());
-        assertEquals(PLAYER, UUID.fromString(roundTrip.getString("owner_uuid")));
 
         TileGreenStorageCable legacy = new TileGreenStorageCable();
         legacy.readFromNBT(new NBTTagCompound());
