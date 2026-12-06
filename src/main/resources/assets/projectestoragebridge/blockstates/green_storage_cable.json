@@ -1,7 +1,62 @@
 {
-  "variants": {
-    "normal": {
-      "model": "projectestoragebridge:green_storage_cable"
+  "multipart": [
+    {
+      "apply": {
+        "model": "projectestoragebridge:block/green_storage_cable_core"
+      }
+    },
+    {
+      "when": {
+        "down": "true"
+      },
+      "apply": {
+        "model": "projectestoragebridge:block/green_storage_cable_arm",
+        "x": 270
+      }
+    },
+    {
+      "when": {
+        "up": "true"
+      },
+      "apply": {
+        "model": "projectestoragebridge:block/green_storage_cable_arm",
+        "x": 90
+      }
+    },
+    {
+      "when": {
+        "north": "true"
+      },
+      "apply": {
+        "model": "projectestoragebridge:block/green_storage_cable_arm",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "south": "true"
+      },
+      "apply": {
+        "model": "projectestoragebridge:block/green_storage_cable_arm"
+      }
+    },
+    {
+      "when": {
+        "west": "true"
+      },
+      "apply": {
+        "model": "projectestoragebridge:block/green_storage_cable_arm",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "east": "true"
+      },
+      "apply": {
+        "model": "projectestoragebridge:block/green_storage_cable_arm",
+        "y": 270
+      }
     }
-  }
+  ]
 }
