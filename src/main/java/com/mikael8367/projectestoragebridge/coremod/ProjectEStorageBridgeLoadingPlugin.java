@@ -14,7 +14,8 @@ public final class ProjectEStorageBridgeLoadingPlugin implements IFMLLoadingPlug
 
     @Override
     public String[] getASMTransformerClass() {
-        return new String[] { InsertMessageTransformer.class.getName() };
+        // Fail-closed: never attach conversion hooks to third-party classes.
+        return new String[0];
     }
 
     @Override

@@ -10,22 +10,6 @@
     "authorList": ["mikael8367"],
     "credits": "",
     "logoFile": "",
-    "screenshots": [],
-    "dependencies": [
-      {
-        "modid": "projecte",
-        "mandatory": true,
-        "versionRange": "[1.12.2-PE1.4.1,1.12.2-PE1.4.1]",
-        "name": "ProjectE",
-        "ordering": "AFTER"
-      },
-      {
-        "modid": "storagenetwork",
-        "mandatory": true,
-        "versionRange": "[2.0.1,2.0.1]",
-        "name": "Simple Storage Network",
-        "ordering": "AFTER"
-      }
-    ]
+    "screenshots": []
   }
 ]
