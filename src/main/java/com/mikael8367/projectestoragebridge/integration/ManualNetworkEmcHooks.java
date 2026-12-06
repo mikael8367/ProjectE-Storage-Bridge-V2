@@ -304,14 +304,6 @@ public final class ManualNetworkEmcHooks {
         }
     }
 
-    private static boolean safeReadEmc(IKnowledgeProvider provider, long expected) {
-        try {
-            return provider.getEmc() == expected;
-        } catch (RuntimeException ignored) {
-            return false;
-        }
-    }
-
     private static void returnToPlayer(EntityPlayerMP player, ItemStack stack) {
         if (player == null || stack == null || stack.isEmpty()) {
             return;
