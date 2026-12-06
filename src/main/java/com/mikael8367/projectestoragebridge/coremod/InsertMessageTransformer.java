@@ -60,11 +60,13 @@ public final class InsertMessageTransformer implements IClassTransformer {
             return basicClass;
         }
 
-        // Keep manual insertion entirely native while EMC conversion is disabled.
-        // Retrying an insertion after a partial failure can duplicate items.
-        if (matches(SHIFT_CLICK_TARGET, name, transformedName)
-            || matches(CURSOR_TARGET, name, transformedName)) {
-            return basicClass;
+        // Intercept only player-driven cursor and shift-click deposits. Automated
+        // SSN imports and every other TileMaster insertion path remain untouched.
+        if (matches(CURSOR_TARGET, name, transformedName)) {
+            return transformCursorInsert(basicClass);
+        }
+        if (matches(SHIFT_CLICK_TARGET, name, transformedName)) {
+            return transformShiftClick(basicClass);
         }
 
         if (matches(REQUEST_TARGET, name, transformedName)) {
