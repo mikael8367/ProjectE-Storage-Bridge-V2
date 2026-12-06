@@ -23,9 +23,9 @@ public class FailClosedSafetyTest {
     }
 
     @Test
-    public void virtualStockIsEnabledButManualConversionRemainsDisabled() {
+    public void virtualStockAndGuardedManualConversionAreEnabled() {
         assertTrue(VirtualKnowledgeNetworkHooks.VIRTUAL_KNOWLEDGE_HOOKS_ENABLED);
-        assertFalse(ManualNetworkEmcHooks.CONVERSION_HOOKS_ENABLED);
+        assertTrue(ManualNetworkEmcHooks.CONVERSION_HOOKS_ENABLED);
     }
 
     @Test
@@ -46,10 +46,19 @@ public class FailClosedSafetyTest {
     }
 
     @Test
-    public void manualConversionHookRemainsDisabledInSource() throws Exception {
+    public void manualConversionHookIsEnabledInSource() throws Exception {
         String source = new String(Files.readAllBytes(Paths.get(
             "src/main/java/com/mikael8367/projectestoragebridge/integration/ManualNetworkEmcHooks.java")),
             StandardCharsets.UTF_8);
-        assertTrue(source.contains("CONVERSION_HOOKS_ENABLED = false"));
+        assertTrue(source.contains("CONVERSION_HOOKS_ENABLED = true"));
+    }
+
+    @Test
+    public void transmutationKnowledgeEventsAreRegistered() throws Exception {
+        String source = new String(Files.readAllBytes(Paths.get(
+            "src/main/java/com/mikael8367/projectestoragebridge/ProjectEStorageBridge.java")),
+            StandardCharsets.UTF_8);
+        assertTrue(source.contains("new NetworkTransmutationEvents()"));
+        assertTrue(source.contains("MinecraftForge.EVENT_BUS.register(transmutationEvents)"));
     }
 }
