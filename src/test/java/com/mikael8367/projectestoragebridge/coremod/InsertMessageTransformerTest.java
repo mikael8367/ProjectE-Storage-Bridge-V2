@@ -24,6 +24,8 @@ public class InsertMessageTransformerTest {
         "mrriegel/storagenetwork/network/InsertMessage$1";
     private static final String SHIFT_CLICK_TARGET =
         "mrriegel/storagenetwork/gui/ContainerNetworkBase";
+    private static final String REQUEST_TARGET =
+        "mrriegel/storagenetwork/network/RequestMessage";
     private static final String TILE_MASTER =
         "mrriegel/storagenetwork/block/master/TileMaster";
     private static final String PLAYER_DESC =
@@ -34,6 +36,35 @@ public class InsertMessageTransformerTest {
         "Lnet/minecraft/item/ItemStack;";
     private static final String HOOK_OWNER =
         "com/mikael8367/projectestoragebridge/integration/ManualNetworkEmcHooks";
+    private static final String VIRTUAL_HOOK_OWNER =
+        "com/mikael8367/projectestoragebridge/integration/VirtualKnowledgeNetworkHooks";
+
+    @Test
+    public void transformsTheActualSimpleStorageNetworkRequestHandler() throws Exception {
+        byte[] original = readDependencyClass(REQUEST_TARGET + ".class");
+        byte[] transformed = new InsertMessageTransformer().transform(
+            REQUEST_TARGET.replace('/', '.'), REQUEST_TARGET.replace('/', '.'), original
+        );
+
+        assertNotSame("The pinned SSN RequestMessage bytecode must match the expected 1.12.2 layout",
+            original, transformed);
+        ClassNode node = new ClassNode();
+        new ClassReader(transformed).accept(node, 0);
+        int append = 0;
+        int resolve = 0;
+        for (Object methodObject : node.methods) {
+            MethodNode method = (MethodNode) methodObject;
+            for (AbstractInsnNode instruction : method.instructions.toArray()) {
+                if (instruction instanceof MethodInsnNode) {
+                    MethodInsnNode call = (MethodInsnNode) instruction;
+                    if (VIRTUAL_HOOK_OWNER.equals(call.owner) && "appendKnownStacks".equals(call.name)) append++;
+                    if (VIRTUAL_HOOK_OWNER.equals(call.owner) && "resolveVirtualRequest".equals(call.name)) resolve++;
+                }
+            }
+        }
+        assertEquals(1, append);
+        assertEquals(1, resolve);
+    }
 
     @Test
     public void transformsBothLeftAndRightClickInsertionPaths() {
