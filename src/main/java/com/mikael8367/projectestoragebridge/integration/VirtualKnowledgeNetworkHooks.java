@@ -29,7 +29,7 @@ public final class VirtualKnowledgeNetworkHooks {
 
     /**
      * Adds affordable learned items to the list sent to the SSN terminal.
-     * The returned list is the same mutable list supplied by SSN.
+     * The returned list is a defensive snapshot; storage-owned stacks are never mutated.
      */
     public static List<ItemStack> appendKnownStacks(List<ItemStack> networkStacks, EntityPlayerMP player) {
         if (networkStacks == null || player == null || player.world == null || player.world.isRemote) {
@@ -37,15 +37,7 @@ public final class VirtualKnowledgeNetworkHooks {
         }
 
         try {
-            // TileMaster.getStacks() may contain references returned by attached
-            // storage adapters. Never mutate those physical ItemStacks while adding
-            // virtual quantities; build an independent snapshot for the packet.
-            List<ItemStack> resultStacks = new java.util.ArrayList<>(networkStacks.size());
-            for (ItemStack stored : networkStacks) {
-                if (stored != null && !stored.isEmpty()) {
-                    resultStacks.add(stored.copy());
-                }
-            }
+            List<ItemStack> resultStacks = VirtualKnowledgeStackList.snapshot(networkStacks);
 
             IKnowledgeProvider provider = player.getCapability(ProjectEAPI.KNOWLEDGE_CAPABILITY, null);
             if (provider == null) {
@@ -80,14 +72,7 @@ public final class VirtualKnowledgeNetworkHooks {
                     continue;
                 }
 
-                ItemStack matchingPhysical = findStackable(resultStacks, virtualStack);
-                if (matchingPhysical != null) {
-                    long combined = (long) matchingPhysical.getCount() + virtualCount;
-                    matchingPhysical.setCount((int) Math.min(Integer.MAX_VALUE, combined));
-                } else {
-                    virtualStack.setCount(virtualCount);
-                    resultStacks.add(virtualStack);
-                }
+                VirtualKnowledgeStackList.append(resultStacks, virtualStack, virtualCount);
             }
             return resultStacks;
         } catch (RuntimeException error) {
@@ -241,16 +226,6 @@ public final class VirtualKnowledgeNetworkHooks {
             }
         }
         return total;
-    }
-
-    private static ItemStack findStackable(List<ItemStack> stacks, ItemStack candidate) {
-        for (ItemStack existing : stacks) {
-            if (existing != null && !existing.isEmpty()
-                && ItemHandlerHelper.canItemStacksStack(existing, candidate)) {
-                return existing;
-            }
-        }
-        return null;
     }
 
     private static void logWarn(String message) {
