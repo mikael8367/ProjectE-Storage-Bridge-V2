@@ -22,7 +22,8 @@ import java.util.UUID;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.WeakHashMap;
+import java.lang.ref.ReferenceQueue;
+import java.lang.ref.WeakReference;
 import net.minecraft.item.Item;
 import net.minecraftforge.items.ItemHandlerHelper;
 
@@ -41,8 +42,9 @@ public final class VirtualKnowledgeNetworkHooks {
     // enabled only for explicit server-side cursor and player-inventory shift-click deposits.
     static final boolean VIRTUAL_KNOWLEDGE_HOOKS_ENABLED = true;
 
-    private static final Map<List<ItemStack>, Map<PhysicalItemKey, List<ItemStack>>> PHYSICAL_MERGE_INDEX =
-        new WeakHashMap<>();
+    private static final ReferenceQueue<List<ItemStack>> PHYSICAL_LIST_QUEUE = new ReferenceQueue<>();
+    private static final Map<IdentityWeakListKey, Map<PhysicalItemKey, List<ItemStack>>> PHYSICAL_MERGE_INDEX =
+        new HashMap<>();
 
     private VirtualKnowledgeNetworkHooks() {
     }
@@ -58,7 +60,13 @@ public final class VirtualKnowledgeNetworkHooks {
         }
 
         synchronized (PHYSICAL_MERGE_INDEX) {
-            Map<PhysicalItemKey, List<ItemStack>> buckets = PHYSICAL_MERGE_INDEX.get(stacks);
+            IdentityWeakListKey expired;
+            while ((expired = (IdentityWeakListKey) PHYSICAL_LIST_QUEUE.poll()) != null) {
+                PHYSICAL_MERGE_INDEX.remove(expired);
+            }
+
+            IdentityWeakListKey lookupKey = new IdentityWeakListKey(stacks, null);
+            Map<PhysicalItemKey, List<ItemStack>> buckets = PHYSICAL_MERGE_INDEX.get(lookupKey);
             if (buckets == null) {
                 buckets = new HashMap<>();
                 for (ItemStack existing : stacks) {
@@ -66,7 +74,9 @@ public final class VirtualKnowledgeNetworkHooks {
                         bucketFor(buckets, existing).add(existing);
                     }
                 }
-                PHYSICAL_MERGE_INDEX.put(stacks, buckets);
+                PHYSICAL_MERGE_INDEX.put(
+                    new IdentityWeakListKey(stacks, PHYSICAL_LIST_QUEUE), buckets
+                );
             }
 
             List<ItemStack> candidates = bucketFor(buckets, stackToAdd);
@@ -94,6 +104,29 @@ public final class VirtualKnowledgeNetworkHooks {
             buckets.put(key, candidates);
         }
         return candidates;
+    }
+
+    private static final class IdentityWeakListKey extends WeakReference<List<ItemStack>> {
+        private final int identityHash;
+
+        private IdentityWeakListKey(List<ItemStack> list, ReferenceQueue<List<ItemStack>> queue) {
+            super(list, queue);
+            identityHash = System.identityHashCode(list);
+        }
+
+        @Override
+        public int hashCode() {
+            return identityHash;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (this == other) return true;
+            if (!(other instanceof IdentityWeakListKey)) return false;
+            List<ItemStack> mine = get();
+            List<ItemStack> theirs = ((IdentityWeakListKey) other).get();
+            return mine != null && mine == theirs;
+        }
     }
 
     private static final class PhysicalItemKey {

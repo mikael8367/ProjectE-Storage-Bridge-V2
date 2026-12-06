@@ -79,6 +79,22 @@ public class VirtualKnowledgeStackListTest {
     }
 
     @Test
+    public void physicalMergeIndexesAreIsolatedByListIdentity() {
+        List<ItemStack> firstNetwork = new java.util.ArrayList<>();
+        List<ItemStack> secondNetwork = new java.util.ArrayList<>();
+
+        VirtualKnowledgeNetworkHooks.appendPhysicalStack(firstNetwork, new ItemStack(Items.DIAMOND, 2));
+        VirtualKnowledgeNetworkHooks.appendPhysicalStack(secondNetwork, new ItemStack(Items.DIAMOND, 5));
+        VirtualKnowledgeNetworkHooks.appendPhysicalStack(firstNetwork, new ItemStack(Items.DIAMOND, 3));
+        VirtualKnowledgeNetworkHooks.appendPhysicalStack(secondNetwork, new ItemStack(Items.DIAMOND, 7));
+
+        assertEquals(1, firstNetwork.size());
+        assertEquals(5, firstNetwork.get(0).getCount());
+        assertEquals(1, secondNetwork.size());
+        assertEquals(12, secondNetwork.get(0).getCount());
+    }
+
+    @Test
     public void builderMergesVirtualStockIntoACopyOfPhysicalStock() {
         ItemStack physical = new ItemStack(Items.DIAMOND, 4);
         VirtualKnowledgeStackList.Builder builder =
