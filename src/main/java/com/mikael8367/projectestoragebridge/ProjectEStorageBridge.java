@@ -15,7 +15,7 @@ import org.apache.logging.log4j.Logger;
     name = ModInfo.NAME,
     version = ModInfo.VERSION,
     acceptedMinecraftVersions = ModInfo.MINECRAFT_VERSION,
-    dependencies = "required-after:projecte@[1.12.2-PE1.4.1,1.12.2-PE1.4.1];required-after:storagenetwork@[1.12.2-2.0.1,1.12.2-2.0.1]"
+    dependencies = "required-after:projecte@[1.12.2-PE1.4.1,1.12.2-PE1.4.1];required-after:storagenetwork@[2.0.1,2.0.1]"
 )
 public class ProjectEStorageBridge {
 
