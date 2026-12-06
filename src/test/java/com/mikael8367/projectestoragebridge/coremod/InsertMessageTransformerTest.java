@@ -52,6 +52,7 @@ public class InsertMessageTransformerTest {
         new ClassReader(transformed).accept(node, 0);
         int append = 0;
         int resolve = 0;
+        boolean masterArgumentPresent = false;
         for (Object methodObject : node.methods) {
             MethodNode method = (MethodNode) methodObject;
             for (AbstractInsnNode instruction : method.instructions.toArray()) {
@@ -59,11 +60,17 @@ public class InsertMessageTransformerTest {
                     MethodInsnNode call = (MethodInsnNode) instruction;
                     if (VIRTUAL_HOOK_OWNER.equals(call.owner) && "appendKnownStacks".equals(call.name)) append++;
                     if (VIRTUAL_HOOK_OWNER.equals(call.owner) && "resolveVirtualRequest".equals(call.name)) resolve++;
+                    if (VIRTUAL_HOOK_OWNER.equals(call.owner)
+                        && "appendKnownStacks".equals(call.name)
+                        && call.desc.contains("Lmrriegel/storagenetwork/block/master/TileMaster;")) {
+                        masterArgumentPresent = true;
+                    }
                 }
             }
         }
         assertEquals(1, append);
         assertEquals(1, resolve);
+        org.junit.Assert.assertTrue("virtual stock hook must be scoped to the active SSN master", masterArgumentPresent);
     }
 
     @Test
