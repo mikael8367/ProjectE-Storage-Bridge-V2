@@ -19,6 +19,12 @@ import net.minecraftforge.items.IItemHandler;
 import java.math.BigInteger;
 import java.util.List;
 import java.util.UUID;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.WeakHashMap;
+import net.minecraft.item.Item;
+import net.minecraftforge.items.ItemHandlerHelper;
 
 /**
  * Exposes a player's persistent ProjectE knowledge as virtual SSN stock.
@@ -35,7 +41,82 @@ public final class VirtualKnowledgeNetworkHooks {
     // enabled only for explicit server-side cursor and player-inventory shift-click deposits.
     static final boolean VIRTUAL_KNOWLEDGE_HOOKS_ENABLED = true;
 
+    private static final Map<List<ItemStack>, Map<PhysicalItemKey, List<ItemStack>>> PHYSICAL_MERGE_INDEX =
+        new WeakHashMap<>();
+
     private VirtualKnowledgeNetworkHooks() {
+    }
+
+    /**
+     * Optimized replacement for SSN TileMaster.addOrMergeIntoList.
+     * The per-list index avoids rescanning every previously collected item for
+     * each storage stack, while Forge still decides exact NBT stackability.
+     */
+    public static void appendPhysicalStack(List<ItemStack> stacks, ItemStack stackToAdd) {
+        if (stacks == null || stackToAdd == null || stackToAdd.isEmpty()) {
+            return;
+        }
+
+        synchronized (PHYSICAL_MERGE_INDEX) {
+            Map<PhysicalItemKey, List<ItemStack>> buckets = PHYSICAL_MERGE_INDEX.get(stacks);
+            if (buckets == null) {
+                buckets = new HashMap<>();
+                for (ItemStack existing : stacks) {
+                    if (existing != null && !existing.isEmpty()) {
+                        bucketFor(buckets, existing).add(existing);
+                    }
+                }
+                PHYSICAL_MERGE_INDEX.put(stacks, buckets);
+            }
+
+            List<ItemStack> candidates = bucketFor(buckets, stackToAdd);
+            for (ItemStack existing : candidates) {
+                if (ItemHandlerHelper.canItemStacksStack(stackToAdd, existing)) {
+                    existing.setCount(VirtualKnowledgeStackMath.saturatedAdd(
+                        existing.getCount(), stackToAdd.getCount()
+                    ));
+                    return;
+                }
+            }
+
+            stacks.add(stackToAdd);
+            candidates.add(stackToAdd);
+        }
+    }
+
+    private static List<ItemStack> bucketFor(
+        Map<PhysicalItemKey, List<ItemStack>> buckets, ItemStack stack
+    ) {
+        PhysicalItemKey key = new PhysicalItemKey(stack.getItem(), stack.getMetadata());
+        List<ItemStack> candidates = buckets.get(key);
+        if (candidates == null) {
+            candidates = new ArrayList<>();
+            buckets.put(key, candidates);
+        }
+        return candidates;
+    }
+
+    private static final class PhysicalItemKey {
+        private final Item item;
+        private final int metadata;
+
+        private PhysicalItemKey(Item item, int metadata) {
+            this.item = item;
+            this.metadata = metadata;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (this == other) return true;
+            if (!(other instanceof PhysicalItemKey)) return false;
+            PhysicalItemKey key = (PhysicalItemKey) other;
+            return item == key.item && metadata == key.metadata;
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * System.identityHashCode(item) + metadata;
+        }
     }
 
     /**

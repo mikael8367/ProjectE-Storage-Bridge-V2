@@ -26,6 +26,8 @@ public class InsertMessageTransformerTest {
         "mrriegel/storagenetwork/gui/ContainerNetworkBase";
     private static final String REQUEST_TARGET =
         "mrriegel/storagenetwork/network/RequestMessage";
+    private static final String TILE_MASTER_TARGET =
+        "mrriegel/storagenetwork/block/master/TileMaster";
     private static final String TILE_MASTER =
         "mrriegel/storagenetwork/block/master/TileMaster";
     private static final String PLAYER_DESC =
@@ -97,6 +99,37 @@ public class InsertMessageTransformerTest {
             resolveIndex < finalEmptyCheckIndex);
         org.junit.Assert.assertTrue("resolver must run before the network refresh list is built",
             finalEmptyCheckIndex < refreshListIndex);
+    }
+
+    @Test
+    public void optimizesTheActualSimpleStorageNetworkPhysicalStackMerge() throws Exception {
+        byte[] original = readDependencyClass(TILE_MASTER_TARGET + ".class");
+        InsertMessageTransformer transformer = new InsertMessageTransformer();
+        byte[] transformed = transformer.transform(
+            TILE_MASTER_TARGET.replace('/', '.'), TILE_MASTER_TARGET.replace('/', '.'), original
+        );
+
+        assertNotSame("TileMaster's quadratic physical list merge must be optimized", original, transformed);
+        ClassNode node = new ClassNode();
+        new ClassReader(transformed).accept(node, 0);
+        int hooks = 0;
+        for (Object methodObject : node.methods) {
+            MethodNode method = (MethodNode) methodObject;
+            if (!"addOrMergeIntoList".equals(method.name)) continue;
+            for (AbstractInsnNode instruction : method.instructions.toArray()) {
+                if (instruction instanceof MethodInsnNode) {
+                    MethodInsnNode call = (MethodInsnNode) instruction;
+                    if (VIRTUAL_HOOK_OWNER.equals(call.owner)
+                        && "appendPhysicalStack".equals(call.name)
+                        && "(Ljava/util/List;Lnet/minecraft/item/ItemStack;)V".equals(call.desc)) {
+                        hooks++;
+                    }
+                }
+            }
+        }
+        assertEquals(1, hooks);
+        assertSame("TileMaster stack merge transformation must be idempotent", transformed,
+            transformer.transform(TILE_MASTER_TARGET.replace('/', '.'), TILE_MASTER_TARGET.replace('/', '.'), transformed));
     }
 
     @Test

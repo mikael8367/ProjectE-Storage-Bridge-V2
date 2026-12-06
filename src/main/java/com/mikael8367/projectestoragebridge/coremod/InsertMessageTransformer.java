@@ -31,6 +31,8 @@ public final class InsertMessageTransformer implements IClassTransformer {
         "mrriegel.storagenetwork.gui.ContainerNetworkBase";
     private static final String REQUEST_TARGET =
         "mrriegel.storagenetwork.network.RequestMessage";
+    private static final String TILE_MASTER_TARGET =
+        "mrriegel.storagenetwork.block.master.TileMaster";
 
     // These containers periodically replace the terminal's list with TileMaster.getStacks().
     // That list is physical-only unless the same virtual-stock hook is applied there too.
@@ -72,6 +74,9 @@ public final class InsertMessageTransformer implements IClassTransformer {
         if (matches(REQUEST_TARGET, name, transformedName)) {
             return transformRequestMessage(basicClass);
         }
+        if (matches(TILE_MASTER_TARGET, name, transformedName)) {
+            return transformTileMasterStackMerge(basicClass);
+        }
 
         if (matches(REQUEST_CONTAINER_TARGET, name, transformedName)) {
             return transformPeriodicRefresh(basicClass, "ContainerRequest");
@@ -94,6 +99,70 @@ public final class InsertMessageTransformer implements IClassTransformer {
         }
 
         return basicClass;
+    }
+
+    /**
+     * Replaces SSN's quadratic list merge in TileMaster.getStacks().
+     * The target helper is private and is used only while rebuilding the physical
+     * network snapshot. The optimized hook preserves ItemHandlerHelper's exact
+     * item/NBT stackability check but indexes candidates by item identity+metadata.
+     */
+    private static byte[] transformTileMasterStackMerge(byte[] basicClass) {
+        try {
+            ClassNode node = new ClassNode();
+            new ClassReader(basicClass).accept(node, ClassReader.EXPAND_FRAMES);
+            MethodNode target = null;
+            int existingHooks = 0;
+
+            for (Object methodObject : node.methods) {
+                MethodNode candidate = (MethodNode) methodObject;
+                if ("addOrMergeIntoList".equals(candidate.name)
+                    && "(Ljava/util/List;Lnet/minecraft/item/ItemStack;)V".equals(candidate.desc)) {
+                    if (target != null) {
+                        log("TileMaster has ambiguous addOrMergeIntoList methods; optimization skipped.");
+                        return basicClass;
+                    }
+                    target = candidate;
+                }
+            }
+
+            if (target == null || (target.access & Opcodes.ACC_STATIC) != 0
+                || (target.access & Opcodes.ACC_PRIVATE) == 0) {
+                log("TileMaster private stack merge helper was missing or had an unexpected signature.");
+                return basicClass;
+            }
+
+            for (AbstractInsnNode instruction : target.instructions.toArray()) {
+                if (instruction instanceof MethodInsnNode) {
+                    MethodInsnNode call = (MethodInsnNode) instruction;
+                    if (VIRTUAL_HOOK_OWNER.equals(call.owner)
+                        && "appendPhysicalStack".equals(call.name)) {
+                        existingHooks++;
+                    }
+                }
+            }
+            if (existingHooks == 1) {
+                return basicClass;
+            }
+            if (existingHooks != 0) {
+                log("TileMaster stack merge helper contains ambiguous bridge hooks; left untouched.");
+                return basicClass;
+            }
+
+            target.instructions.clear();
+            target.instructions.add(new VarInsnNode(Opcodes.ALOAD, 1));
+            target.instructions.add(new VarInsnNode(Opcodes.ALOAD, 2));
+            target.instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC, VIRTUAL_HOOK_OWNER,
+                "appendPhysicalStack",
+                "(Ljava/util/List;Lnet/minecraft/item/ItemStack;)V", false));
+            target.instructions.add(new org.objectweb.asm.tree.InsnNode(Opcodes.RETURN));
+
+            log("SSN TileMaster physical stack merge optimization installed.");
+            return writeClass(node);
+        } catch (Throwable error) {
+            log("Could not optimize SSN TileMaster physical stack merge: " + error);
+            return basicClass;
+        }
     }
 
     /**
