@@ -4,7 +4,6 @@ import net.minecraft.init.Bootstrap;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
-import moze_intel.projecte.utils.ItemHelper;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -30,7 +29,7 @@ public class VirtualTemplateMatcherTest {
         learnedTag.setString("variant", "learned");
         learned.setTagCompound(learnedTag);
 
-        ItemStack expectedVisibleStack = ItemHelper.getNormalizedStack(learned.copy());
+        ItemStack expectedVisibleStack = learned.copy();
         expectedVisibleStack.setCount(1);
         ItemStack request = expectedVisibleStack.copy();
         request.setCount(32);

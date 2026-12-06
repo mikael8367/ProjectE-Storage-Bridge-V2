@@ -1,6 +1,5 @@
 package com.mikael8367.projectestoragebridge.integration;
 
-import moze_intel.projecte.utils.ItemHelper;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.items.ItemHandlerHelper;
 
@@ -25,10 +24,10 @@ final class VirtualTemplateMatcher {
                 continue;
             }
 
-            // Use the same normalization as the terminal's virtual-stock listing,
-            // but only on ProjectE's authoritative stack, never on client input.
-            ItemStack canonical = ItemHelper.getNormalizedStack(learned.copy());
-            if (canonical == null || canonical.isEmpty()) {
+            // ProjectE's normalization is only copy() + setCount(1). Do it here
+            // directly: its helper is SRG-linked and cannot run in deobfuscated tests.
+            ItemStack canonical = learned.copy();
+            if (canonical.isEmpty()) {
                 continue;
             }
             canonical.setCount(1);
