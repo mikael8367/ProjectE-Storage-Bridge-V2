@@ -105,14 +105,36 @@ public final class ManualNetworkEmcHooks {
 
         // Pass a copy so third-party storage implementations cannot mutate the original
         // cursor stack before SSN builds the client response.
-        final int remaining = master.insertStack(stack.copy(), false);
+        final int remaining;
+        try {
+            remaining = master.insertStack(stack.copy(), false);
+        } catch (RuntimeException insertionError) {
+            // A third-party inventory may throw after accepting part of a stack.
+            // Measure the actual stock delta so the cursor does not keep items that
+            // were already inserted. This failed conversion never grants EMC.
+            logError("SSN insertion threw; resolving the accepted amount without EMC credit.", insertionError);
+            return estimateRemainderAfterUncertainInsert(
+                master, matcher, stockBefore, submittedCount
+            );
+        }
+
         if (remaining < 0 || remaining > submittedCount) {
-            logWarn("SSN returned an invalid insertion remainder; refusing EMC conversion.");
-            return remaining;
+            logWarn("SSN returned an invalid insertion remainder; resolving stock delta without EMC credit.");
+            return estimateRemainderAfterUncertainInsert(
+                master, matcher, stockBefore, submittedCount
+            );
         }
 
         final int inserted = submittedCount - remaining;
         if (inserted <= 0) {
+            return remaining;
+        }
+
+        if ((long) stockBefore + inserted > Integer.MAX_VALUE) {
+            logWarn(
+                "Actual matching SSN stock exceeded the safe counting range; "
+                    + "the item was stored normally without EMC conversion."
+            );
             return remaining;
         }
 
@@ -310,6 +332,31 @@ public final class ManualNetworkEmcHooks {
         }
 
         return remaining;
+    }
+
+    private static int estimateRemainderAfterUncertainInsert(TileMaster master,
+                                                               ItemStackMatcher matcher,
+                                                               int stockBefore,
+                                                               int submittedCount) {
+        try {
+            int stockAfter = getExactStoredCount(master, matcher);
+            long accepted = (long) stockAfter - stockBefore;
+            if (accepted >= 0L && accepted <= submittedCount) {
+                return submittedCount - (int) accepted;
+            }
+            logError(
+                "The SSN stock delta was outside the submitted stack range; "
+                    + "the original cursor stack was retained.",
+                null
+            );
+        } catch (RuntimeException countError) {
+            logError(
+                "Could not determine how many items SSN accepted after an insertion error; "
+                    + "the original cursor stack was retained.",
+                countError
+            );
+        }
+        return submittedCount;
     }
 
     private static int getExactStoredCount(TileMaster master, ItemStackMatcher matcher) {
