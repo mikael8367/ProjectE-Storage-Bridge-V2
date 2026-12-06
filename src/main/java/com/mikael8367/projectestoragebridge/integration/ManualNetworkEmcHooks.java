@@ -120,8 +120,10 @@ public final class ManualNetworkEmcHooks {
         // This makes the deposited item stay available as knowledge even though the
         // physical stack has been consumed to create EMC.
         boolean learnedHere = false;
+        boolean knowledgeWasPresent = true;
         try {
-            if (!provider.hasKnowledge(submittedTemplate)) {
+            knowledgeWasPresent = provider.hasKnowledge(submittedTemplate);
+            if (!knowledgeWasPresent) {
                 learnedHere = provider.addKnowledge(submittedTemplate.copy());
                 if (!learnedHere && !provider.hasKnowledge(submittedTemplate)) {
                     logWarn("ProjectE refused to learn the deposited item; restoring the extracted items.");
@@ -130,6 +132,11 @@ public final class ManualNetworkEmcHooks {
                 }
             }
         } catch (RuntimeException knowledgeError) {
+            // addKnowledge may mutate the provider and then throw from a synchronous
+            // PlayerKnowledgeChangeEvent listener. Remove that partial mutation too.
+            if (!knowledgeWasPresent) {
+                rollbackKnowledge(provider, submittedTemplate, player);
+            }
             logError("ProjectE could not save transmutation knowledge; restoring the extracted items.", knowledgeError);
             restoreExtracted(master, player, extracted);
             return remaining;
