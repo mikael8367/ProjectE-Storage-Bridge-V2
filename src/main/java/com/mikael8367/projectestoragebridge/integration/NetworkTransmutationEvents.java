@@ -207,6 +207,28 @@ public class NetworkTransmutationEvents {
             return;
         }
 
+        // A previous transaction may still have temporary entries that could not
+        // be removed (for example, a provider/listener failure). Never replace
+        // that recovery ledger with this session's empty ledger: it is the only
+        // durable ownership record for those entries. Retry cleanup and refuse
+        // to start a new transaction until the old ledger is gone.
+        try {
+            if (hasPersistedTemporaryKnowledge(player)) {
+                removePersistedTemporaryKnowledge(player, true);
+                if (hasPersistedTemporaryKnowledge(player)) {
+                    scheduleCleanupRetry(player.getUniqueID(), player.world.getTotalWorldTime());
+                    return;
+                }
+            }
+        } catch (RuntimeException cleanupError) {
+            ProjectEStorageBridge.LOGGER.error(
+                "Could not resolve the previous temporary knowledge ledger before opening a new session for {}.",
+                player.getUniqueID(), cleanupError
+            );
+            scheduleCleanupRetry(player.getUniqueID(), player.world.getTotalWorldTime());
+            return;
+        }
+
         final List<ItemStack> storedStacks;
         try {
             storedStacks = network.getStacks();
@@ -246,7 +268,6 @@ public class NetworkTransmutationEvents {
         // Persist an empty ownership ledger before the first knowledge mutation.
         // The ledger is updated synchronously from ProjectE's knowledge-change event.
         try {
-            removePersistedTemporaryKnowledge(player, true);
             savePersistedTemporaryKnowledge(player, session.addedKnowledge);
 
             long emcBefore = provider.getEmc();
@@ -534,7 +555,18 @@ public class NetworkTransmutationEvents {
     }
 
     private static void removeTemporaryKnowledge(EntityPlayer player, List<ItemStack> stacks, boolean sync) {
-        IKnowledgeProvider provider = player.getCapability(ProjectEAPI.KNOWLEDGE_CAPABILITY, null);
+        final IKnowledgeProvider provider;
+        try {
+            provider = player.getCapability(ProjectEAPI.KNOWLEDGE_CAPABILITY, null);
+        } catch (RuntimeException exception) {
+            ProjectEStorageBridge.LOGGER.error(
+                "Falha ao obter o capability de conhecimento durante a limpeza temporária do jogador {}.",
+                player.getUniqueID(), exception
+            );
+            // Keep the persisted ledger intact; callers may retry after the
+            // capability has been restored or the player entity is replaced.
+            return;
+        }
         boolean cleanupComplete = provider != null;
 
         if (provider != null) {

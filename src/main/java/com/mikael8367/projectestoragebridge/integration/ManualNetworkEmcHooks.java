@@ -28,7 +28,13 @@ public final class ManualNetworkEmcHooks {
             return master == null || stack == null ? 0 : stack.getCount();
         }
         if (simulate) {
-            return master.insertStack(stack.copy(), true);
+            try {
+                int remainder = master.insertStack(stack.copy(), true);
+                return isValidRemainder(remainder, stack.getCount()) ? remainder : stack.getCount();
+            } catch (RuntimeException error) {
+                logWarn("SSN simulation failed for a manual insertion; refusing the simulated insert.", error);
+                return stack.getCount();
+            }
         }
         // The client-side container can execute locally too. Do not mutate client
         // inventories; the authoritative server call receives EntityPlayerMP.
@@ -54,7 +60,13 @@ public final class ManualNetworkEmcHooks {
         final ItemStackMatcher matcher = new ItemStackMatcher(template, true, false, true);
 
         if (simulate) {
-            return master.insertStack(stack.copy(), true);
+            try {
+                int remainder = master.insertStack(stack.copy(), true);
+                return isValidRemainder(remainder, submittedCount) ? remainder : submittedCount;
+            } catch (RuntimeException error) {
+                logWarn("SSN simulation failed for a manual insertion; refusing the simulated insert.", error);
+                return submittedCount;
+            }
         }
         // EMC is player-owned, so a missing or client-side player must never mutate
         // the authoritative network through this conversion hook.
@@ -62,9 +74,18 @@ public final class ManualNetworkEmcHooks {
             return submittedCount;
         }
 
-        final IKnowledgeProvider provider =
-            player.getCapability(ProjectEAPI.KNOWLEDGE_CAPABILITY, null);
-        final IEMCProxy emcProxy = ProjectEAPI.getEMCProxy();
+        final IKnowledgeProvider provider;
+        final IEMCProxy emcProxy;
+        try {
+            provider = player.getCapability(ProjectEAPI.KNOWLEDGE_CAPABILITY, null);
+            emcProxy = ProjectEAPI.getEMCProxy();
+        } catch (RuntimeException apiError) {
+            // Capability/proxy lookup is third-party API code too. A lookup failure
+            // must not crash SSN's packet/container handler; store normally without
+            // attempting a ProjectE transaction.
+            logWarn("Could not access the ProjectE manual-insertion API; using normal SSN storage.", apiError);
+            return insertNormally(master, stack, matcher);
+        }
 
         if (provider == null || emcProxy == null) {
             return insertNormally(master, stack, matcher);
@@ -94,7 +115,7 @@ public final class ManualNetworkEmcHooks {
             return insertNormally(master, stack, matcher);
         }
 
-        if (simulatedRemaining < 0 || simulatedRemaining > submittedCount) {
+        if (!isValidRemainder(simulatedRemaining, submittedCount)) {
             logWarn("SSN returned an invalid simulated remainder; refusing EMC conversion.");
             return submittedCount;
         }
@@ -131,7 +152,7 @@ public final class ManualNetworkEmcHooks {
             );
         }
 
-        if (remaining < 0 || remaining > submittedCount) {
+        if (!isValidRemainder(remaining, submittedCount)) {
             logWarn("SSN returned an invalid insertion remainder; resolving stock delta without EMC credit.");
             return estimateRemainderAfterUncertainInsert(
                 master, matcher, stockBefore, submittedCount
@@ -409,7 +430,7 @@ public final class ManualNetworkEmcHooks {
         int reportedRemaining = -1;
         try {
             reportedRemaining = master.insertStack(stack.copy(), false);
-            if (reportedRemaining >= 0 && reportedRemaining <= submitted) {
+            if (isValidRemainder(reportedRemaining, submitted)) {
                 // The SSN API returns the authoritative remainder. Prefer it on a
                 // successful call rather than attributing a simultaneous machine
                 // insertion of the same item to this player's cursor.
@@ -486,6 +507,11 @@ public final class ManualNetworkEmcHooks {
             total = Math.addExact(total, stored.getCount());
         }
         return total;
+    }
+
+    /** A TileMaster remainder must stay within the submitted stack's count. */
+    static boolean isValidRemainder(int remainder, int submittedCount) {
+        return submittedCount >= 0 && remainder >= 0 && remainder <= submittedCount;
     }
 
     /**
