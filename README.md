@@ -35,15 +35,15 @@ ProjectE e Simple Storage Network são dependências obrigatórias.
 
 O projeto usa ForgeGradle 3.x e Gradle 5.6.4 com Java 8. A build também executa testes automatizados do transformer e verifica se as classes e a entrada de coremod estão presentes no JAR.
 
-\`\`\`bash
+```bash
 gradle --no-daemon clean build
-\`\`\`
+```
 
-O arquivo JAR será gerado em \`build/libs/\`. O workflow do GitHub Actions compila em cada push na \`main\` e em pull requests direcionados à \`main\`.
+O arquivo JAR será gerado em `build/libs/`. O workflow do GitHub Actions compila em cada push na `main` e em pull requests direcionados à `main`.
 
 ## Regras do repositório
 
-- Manter somente a branch \`main\`.
+- Manter somente a branch `main`.
 - Não adicionar funcionalidades fora do cabo de integração.
 - Não apagar arquivos existentes sem autorização.
 - Não publicar versões automaticamente.
