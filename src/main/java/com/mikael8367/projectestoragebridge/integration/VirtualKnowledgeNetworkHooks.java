@@ -26,8 +26,9 @@ import java.util.List;
  */
 public final class VirtualKnowledgeNetworkHooks {
 
-    // Fail-closed until virtual item delivery/debit has been validated in-game.
-    static final boolean VIRTUAL_KNOWLEDGE_HOOKS_ENABLED = false;
+    // Enable virtual stock and EMC-backed withdrawals on bridge-cable networks.
+    // Manual item-to-EMC conversion remains disabled separately.
+    static final boolean VIRTUAL_KNOWLEDGE_HOOKS_ENABLED = true;
 
     private VirtualKnowledgeNetworkHooks() {
     }
