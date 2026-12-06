@@ -17,8 +17,10 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.ChunkCache;
 import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
+import net.minecraft.world.chunk.Chunk;
 
 public class BlockGreenStorageCable extends Block implements ITileEntityProvider {
 
@@ -64,7 +66,7 @@ public class BlockGreenStorageCable extends Block implements ITileEntityProvider
         Set<EnumFacing> connected = EnumSet.noneOf(EnumFacing.class);
         for (EnumFacing side : FACINGS) {
             BlockPos neighborPos = pos.offset(side);
-            TileEntity neighborTile = world.getTileEntity(neighborPos);
+            TileEntity neighborTile = getTileEntityForState(world, neighborPos);
             boolean connectable = neighborTile != null && neighborTile.hasCapability(
                 StorageNetworkCapabilities.CONNECTABLE_CAPABILITY, side.getOpposite());
             boolean networkRoot = neighborTile instanceof TileMaster;
@@ -74,6 +76,18 @@ public class BlockGreenStorageCable extends Block implements ITileEntityProvider
             }
         }
         return connected;
+    }
+
+    /**
+     * Actual-state and bounds queries can run while a ChunkCache is being read
+     * on a render worker. Use the non-creating lookup there so a missing tile
+     * entity cannot mutate the chunk's tile map during iteration.
+     */
+    static TileEntity getTileEntityForState(IBlockAccess world, BlockPos pos) {
+        if (world instanceof ChunkCache) {
+            return ((ChunkCache) world).getTileEntity(pos, Chunk.EnumCreateEntityType.CHECK);
+        }
+        return world.getTileEntity(pos);
     }
 
     static boolean shouldConnect(boolean hasConnectableCapability, boolean isNetworkRoot,
