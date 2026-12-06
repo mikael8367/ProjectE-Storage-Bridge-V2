@@ -37,15 +37,25 @@ public final class VirtualKnowledgeNetworkHooks {
         }
 
         try {
+            // TileMaster.getStacks() may contain references returned by attached
+            // storage adapters. Never mutate those physical ItemStacks while adding
+            // virtual quantities; build an independent snapshot for the packet.
+            List<ItemStack> resultStacks = new java.util.ArrayList<>(networkStacks.size());
+            for (ItemStack stored : networkStacks) {
+                if (stored != null && !stored.isEmpty()) {
+                    resultStacks.add(stored.copy());
+                }
+            }
+
             IKnowledgeProvider provider = player.getCapability(ProjectEAPI.KNOWLEDGE_CAPABILITY, null);
             if (provider == null) {
-                return networkStacks;
+                return resultStacks;
             }
 
             TransmutationInventory transmutation = new TransmutationInventory(player);
             long availableEmc = transmutation.getAvailableEMC();
             if (availableEmc <= 0L) {
-                return networkStacks;
+                return resultStacks;
             }
 
             for (ItemStack known : provider.getKnowledge()) {
@@ -70,20 +80,20 @@ public final class VirtualKnowledgeNetworkHooks {
                     continue;
                 }
 
-                ItemStack matchingPhysical = findStackable(networkStacks, virtualStack);
+                ItemStack matchingPhysical = findStackable(resultStacks, virtualStack);
                 if (matchingPhysical != null) {
                     long combined = (long) matchingPhysical.getCount() + virtualCount;
                     matchingPhysical.setCount((int) Math.min(Integer.MAX_VALUE, combined));
                 } else {
                     virtualStack.setCount(virtualCount);
-                    networkStacks.add(virtualStack);
+                    resultStacks.add(virtualStack);
                 }
             }
+            return resultStacks;
         } catch (RuntimeException error) {
             logWarn("Could not append ProjectE knowledge to the SSN terminal; physical network contents remain available.", error);
+            return networkStacks;
         }
-
-        return networkStacks;
     }
 
     /**
