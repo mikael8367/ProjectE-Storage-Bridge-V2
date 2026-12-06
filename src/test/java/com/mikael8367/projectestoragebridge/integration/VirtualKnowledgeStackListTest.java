@@ -34,6 +34,22 @@ public class VirtualKnowledgeStackListTest {
     }
 
     @Test
+    public void rightClickUsesHalfOfCombinedPhysicalAndVirtualStock() {
+        assertEquals(5, VirtualKnowledgeStackMath.rightClickCount(64, 10, 0));
+        assertEquals(32, VirtualKnowledgeStackMath.rightClickCount(64, 0, 100));
+        assertEquals(32, VirtualKnowledgeStackMath.rightClickCount(64, 10, 100));
+        assertEquals(1, VirtualKnowledgeStackMath.rightClickCount(64, 1, 0));
+    }
+
+    @Test
+    public void rightClickClampsInvalidAndLargeCounts() {
+        assertEquals(1, VirtualKnowledgeStackMath.rightClickCount(64, -10, -20));
+        assertEquals(32, VirtualKnowledgeStackMath.rightClickCount(
+            64, Integer.MAX_VALUE, Integer.MAX_VALUE));
+        assertEquals(1, VirtualKnowledgeStackMath.rightClickCount(1, 100, 100));
+    }
+
+    @Test
     public void saturatedAddCannotOverflowAnItemCount() {
         assertEquals(15, VirtualKnowledgeStackMath.saturatedAdd(10, 5));
         assertEquals(Integer.MAX_VALUE,
