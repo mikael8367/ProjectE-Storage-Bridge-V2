@@ -185,6 +185,7 @@ public class NetworkTransmutationEvents {
     @SubscribeEvent
     public void onTransmutationTableRightClick(PlayerInteractEvent.RightClickBlock event) {
         if (event.getWorld().isRemote
+            || event.isCanceled()
             || event.getHand() != EnumHand.MAIN_HAND
             || event.getUseBlock() == net.minecraftforge.fml.common.eventhandler.Event.Result.DENY) {
             return;
@@ -206,13 +207,22 @@ public class NetworkTransmutationEvents {
             return;
         }
 
-        INetworkMaster network = TileGreenStorageCable.findAdjacentNetwork(event.getWorld(), tablePos);
-        if (network == null) {
-            return;
-        }
-
-        IKnowledgeProvider provider = player.getCapability(ProjectEAPI.KNOWLEDGE_CAPABILITY, null);
-        if (provider == null || provider.hasFullKnowledge()) {
+        final INetworkMaster network;
+        final IKnowledgeProvider provider;
+        try {
+            network = TileGreenStorageCable.findAdjacentNetwork(event.getWorld(), tablePos);
+            if (network == null) {
+                return;
+            }
+            provider = player.getCapability(ProjectEAPI.KNOWLEDGE_CAPABILITY, null);
+            if (provider == null || provider.hasFullKnowledge()) {
+                return;
+            }
+        } catch (RuntimeException preflightError) {
+            ProjectEStorageBridge.LOGGER.warn(
+                "Não foi possível preparar a sessão de transmutação da rede; nenhuma alteração foi feita.",
+                preflightError
+            );
             return;
         }
 
@@ -238,28 +248,32 @@ public class NetworkTransmutationEvents {
             return;
         }
 
-        final List<ItemStack> storedStacks;
-        try {
-            storedStacks = network.getStacks();
-        } catch (RuntimeException exception) {
-            ProjectEStorageBridge.LOGGER.warn("Não foi possível ler os itens da rede Simple Storage Network.", exception);
-            return;
-        }
-
-        if (storedStacks == null || storedStacks.isEmpty()) {
-            return;
-        }
-
-        // ProjectE identifies knowledge by item + metadata, not by NBT.
-        // Deduplicate using the same identity rule to avoid redundant mutations/events.
+        // Resolve and validate every candidate before creating a session or changing
+        // ProjectE knowledge. Third-party item/EMC hooks may throw for custom stacks.
+        // A failed preflight aborts the whole preparation without partial learning.
         List<ItemStack> uniqueCandidates = new ArrayList<>();
-        for (ItemStack storedStack : storedStacks) {
-            ItemStack transmutable = normalizeForTransmutation(storedStack);
-            if (transmutable.isEmpty() || provider.hasKnowledge(transmutable)
-                || containsEquivalentKnowledge(uniqueCandidates, transmutable)) {
-                continue;
+        try {
+            List<ItemStack> storedStacks = network.getStacks();
+            if (storedStacks == null || storedStacks.isEmpty()) {
+                return;
             }
-            uniqueCandidates.add(transmutable.copy());
+
+            // ProjectE identifies knowledge by item + metadata, not by NBT.
+            // Deduplicate using the same identity rule to avoid redundant mutations/events.
+            for (ItemStack storedStack : storedStacks) {
+                ItemStack transmutable = normalizeForTransmutation(storedStack);
+                if (transmutable.isEmpty() || provider.hasKnowledge(transmutable)
+                    || containsEquivalentKnowledge(uniqueCandidates, transmutable)) {
+                    continue;
+                }
+                uniqueCandidates.add(transmutable.copy());
+            }
+        } catch (RuntimeException preflightError) {
+            ProjectEStorageBridge.LOGGER.warn(
+                "Não foi possível validar os itens da rede para a Mesa de Transmutação; nenhuma alteração foi feita.",
+                preflightError
+            );
+            return;
         }
 
         if (uniqueCandidates.isEmpty()) {

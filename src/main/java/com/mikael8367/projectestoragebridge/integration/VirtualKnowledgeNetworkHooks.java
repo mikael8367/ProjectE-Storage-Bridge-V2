@@ -31,7 +31,8 @@ import java.util.UUID;
 public final class VirtualKnowledgeNetworkHooks {
 
     // Enable virtual stock and EMC-backed withdrawals on bridge-cable networks.
-    // Manual item-to-EMC conversion remains disabled separately.
+    // Manual item-to-EMC conversion is handled by ManualNetworkEmcHooks and is
+    // enabled only for explicit server-side cursor and player-inventory shift-click deposits.
     static final boolean VIRTUAL_KNOWLEDGE_HOOKS_ENABLED = true;
 
     private VirtualKnowledgeNetworkHooks() {
