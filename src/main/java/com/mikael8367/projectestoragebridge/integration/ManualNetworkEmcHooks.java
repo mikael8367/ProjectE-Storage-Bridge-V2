@@ -13,8 +13,8 @@ import net.minecraft.item.ItemStack;
 
 public final class ManualNetworkEmcHooks {
 
-    // Kept disabled until the cross-mod conversion transaction can be validated in-game.
-    static final boolean CONVERSION_HOOKS_ENABLED = false;
+    // Enabled only for explicit player cursor/shift-click deposits into bridge-cable SSN networks.
+    static final boolean CONVERSION_HOOKS_ENABLED = true;
 
     private ManualNetworkEmcHooks() {
     }
