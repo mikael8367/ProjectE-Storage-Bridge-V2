@@ -1,14 +1,23 @@
 package com.mikael8367.projectestoragebridge.integration;
 
+import net.minecraft.init.Bootstrap;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import org.junit.BeforeClass;
 import org.junit.Test;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class ManualNetworkEmcHooksTest {
+
+    @BeforeClass
+    public static void bootstrapMinecraft() {
+        if (!Bootstrap.isRegistered()) {
+            Bootstrap.register();
+        }
+    }
 
     @Test
     public void acceptsOnlyRemaindersWithinSubmittedCount() {
