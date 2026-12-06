@@ -1,6 +1,7 @@
 package com.mikael8367.projectestoragebridge.integration;
 
 import com.mikael8367.projectestoragebridge.ProjectEStorageBridge;
+import com.mikael8367.projectestoragebridge.block.TileGreenStorageCable;
 import moze_intel.projecte.api.ProjectEAPI;
 import moze_intel.projecte.api.capabilities.IKnowledgeProvider;
 import moze_intel.projecte.api.item.IItemEmc;
@@ -8,6 +9,7 @@ import moze_intel.projecte.gameObjs.container.inventory.TransmutationInventory;
 import moze_intel.projecte.utils.EMCHelper;
 import moze_intel.projecte.utils.ItemHelper;
 import net.minecraft.entity.player.EntityPlayerMP;
+import mrriegel.storagenetwork.block.master.TileMaster;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.items.ItemHandlerHelper;
 import net.minecraftforge.items.IItemHandler;
@@ -31,8 +33,9 @@ public final class VirtualKnowledgeNetworkHooks {
      * Adds affordable learned items to the list sent to the SSN terminal.
      * The returned list is a defensive snapshot; storage-owned stacks are never mutated.
      */
-    public static List<ItemStack> appendKnownStacks(List<ItemStack> networkStacks, EntityPlayerMP player) {
-        if (networkStacks == null || player == null || player.world == null || player.world.isRemote) {
+    public static List<ItemStack> appendKnownStacks(List<ItemStack> networkStacks, EntityPlayerMP player, TileMaster master) {
+        if (networkStacks == null || player == null || player.world == null || player.world.isRemote
+            || !TileGreenStorageCable.networkContainsBridgeCable(master)) {
             return networkStacks;
         }
 
@@ -88,11 +91,13 @@ public final class VirtualKnowledgeNetworkHooks {
      */
     public static ItemStack resolveVirtualRequest(ItemStack physicalResult,
                                                    EntityPlayerMP player,
+                                                   TileMaster master,
                                                    ItemStack requested,
                                                    int mouseButton,
                                                    boolean ctrl,
                                                    boolean shift) {
         if (physicalResult == null || player == null || player.world == null || player.world.isRemote
+            || !TileGreenStorageCable.networkContainsBridgeCable(master)
             || requested == null || requested.isEmpty()) {
             return physicalResult == null ? ItemStack.EMPTY : physicalResult;
         }
