@@ -14,8 +14,11 @@ public final class ProjectEStorageBridgeLoadingPlugin implements IFMLLoadingPlug
 
     @Override
     public String[] getASMTransformerClass() {
-        // Fail-closed: never attach conversion hooks to third-party classes.
-        return new String[0];
+        // Required for ProjectE virtual stock in SSN RequestMessage.
+        // Manual item-to-EMC conversion remains independently disabled.
+        return new String[] {
+            "com.mikael8367.projectestoragebridge.coremod.InsertMessageTransformer"
+        };
     }
 
     @Override
