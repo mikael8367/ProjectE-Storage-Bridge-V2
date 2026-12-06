@@ -25,7 +25,7 @@ import java.util.Map;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
 import net.minecraft.item.Item;
-import net.minecraftforge.items.ItemHandlerHelper;
+
 
 /**
  * Exposes a player's persistent ProjectE knowledge as virtual SSN stock.
