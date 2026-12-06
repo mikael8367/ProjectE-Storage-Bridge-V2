@@ -109,6 +109,17 @@ public class InsertMessageTransformerTest {
     }
 
     @Test
+    public void doesNotTransformTheSameClassTwice() {
+        byte[] original = createInsertMessageClass(2);
+        byte[] transformed =
+            new InsertMessageTransformer().transform(TARGET.replace('/', '.'), TARGET.replace('/', '.'), original);
+        byte[] transformedAgain =
+            new InsertMessageTransformer().transform(TARGET.replace('/', '.'), TARGET.replace('/', '.'), transformed);
+
+        assertSame(transformed, transformedAgain);
+    }
+
+    @Test
     public void failsClosedWhenUpstreamBytecodeHasOnlyOneInsertionCall() {
         byte[] original = createInsertMessageClass(1);
 
