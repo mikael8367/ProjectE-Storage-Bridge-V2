@@ -12,6 +12,7 @@ import org.objectweb.asm.tree.FieldNode;
 import org.objectweb.asm.tree.InsnList;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.LocalVariableNode;
 import org.objectweb.asm.tree.VarInsnNode;
 
 /**
@@ -28,6 +29,8 @@ public final class InsertMessageTransformer implements IClassTransformer {
         "mrriegel.storagenetwork.network.InsertMessage$1";
     private static final String SHIFT_CLICK_TARGET =
         "mrriegel.storagenetwork.gui.ContainerNetworkBase";
+    private static final String REQUEST_TARGET =
+        "mrriegel.storagenetwork.network.RequestMessage";
     private static final String TILE_MASTER =
         "mrriegel/storagenetwork/block/master/TileMaster";
     private static final String TILE_MASTER_DESC = "L" + TILE_MASTER + ";";
@@ -35,6 +38,8 @@ public final class InsertMessageTransformer implements IClassTransformer {
     private static final String HOOK_OWNER =
         "com/mikael8367/projectestoragebridge/integration/ManualNetworkEmcHooks";
     private static final String HOOK_NAME = "insertManualStack";
+    private static final String VIRTUAL_HOOK_OWNER =
+        "com/mikael8367/projectestoragebridge/integration/VirtualKnowledgeNetworkHooks";
 
     @Override
     public byte[] transform(String name, String transformedName, byte[] basicClass) {
@@ -50,7 +55,121 @@ public final class InsertMessageTransformer implements IClassTransformer {
             return transformCursorInsert(basicClass);
         }
 
+        if (matches(REQUEST_TARGET, name, transformedName)) {
+            return transformRequestMessage(basicClass);
+        }
+
         return basicClass;
+    }
+
+    /**
+     * Hooks only the SSN terminal request packet. Automated imports and physical
+     * storage operations outside RequestMessage are not changed.
+     */
+    private static byte[] transformRequestMessage(byte[] basicClass) {
+        try {
+            ClassNode node = new ClassNode();
+            new ClassReader(basicClass).accept(node, ClassReader.EXPAND_FRAMES);
+            MethodNode target = null;
+            int player = -1, message = -1, stack = -1;
+            int getStacks = 0, requests = 0, appendHooks = 0, resolveHooks = 0;
+
+            for (Object obj : node.methods) {
+                MethodNode method = (MethodNode) obj;
+                int gs = 0, rq = 0, ah = 0, rh = 0;
+                for (AbstractInsnNode insn = method.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                    if (!(insn instanceof MethodInsnNode)) continue;
+                    MethodInsnNode call = (MethodInsnNode) insn;
+                    if (TILE_MASTER.equals(call.owner) && "getStacks".equals(call.name)
+                        && "()Ljava/util/List;".equals(call.desc)) gs++;
+                    if (TILE_MASTER.equals(call.owner) && "request".equals(call.name)
+                        && call.desc.endsWith(")Lnet/minecraft/item/ItemStack;")) rq++;
+                    if (VIRTUAL_HOOK_OWNER.equals(call.owner) && "appendKnownStacks".equals(call.name)) ah++;
+                    if (VIRTUAL_HOOK_OWNER.equals(call.owner) && "resolveVirtualRequest".equals(call.name)) rh++;
+                }
+                if (gs == 0 && rq == 0 && ah == 0 && rh == 0) continue;
+                if (target != null) {
+                    log("Ambiguous SSN RequestMessage request methods; virtual integration skipped.");
+                    return basicClass;
+                }
+                target = method;
+                getStacks = gs; requests = rq; appendHooks = ah; resolveHooks = rh;
+                if (method.localVariables != null) {
+                    for (Object localObj : method.localVariables) {
+                        LocalVariableNode local = (LocalVariableNode) localObj;
+                        if ("Lnet/minecraft/entity/player/EntityPlayerMP;".equals(local.desc)) player = local.index;
+                        if ("Lmrriegel/storagenetwork/network/RequestMessage;".equals(local.desc)) message = local.index;
+                        if ("Lnet/minecraft/item/ItemStack;".equals(local.desc) && "stack".equals(local.name)) stack = local.index;
+                    }
+                }
+            }
+
+            if (target == null) {
+                log("SSN RequestMessage method not found; virtual integration skipped.");
+                return basicClass;
+            }
+            if (appendHooks == 1 && resolveHooks == 1) return basicClass;
+            if (appendHooks != 0 || resolveHooks != 0 || getStacks != 1 || requests != 2
+                || player < 0 || message < 0 || stack < 0) {
+                log("SSN RequestMessage bytecode mismatch (getStacks=" + getStacks + ", request="
+                    + requests + ", player=" + player + ", message=" + message + ", stack=" + stack + ").");
+                return basicClass;
+            }
+
+            int appended = 0;
+            AbstractInsnNode insn = target.instructions.getFirst();
+            while (insn != null) {
+                AbstractInsnNode next = insn.getNext();
+                if (insn instanceof MethodInsnNode) {
+                    MethodInsnNode call = (MethodInsnNode) insn;
+                    if (TILE_MASTER.equals(call.owner) && "getStacks".equals(call.name)
+                        && "()Ljava/util/List;".equals(call.desc)) {
+                        InsnList hook = new InsnList();
+                        hook.add(new VarInsnNode(Opcodes.ALOAD, player));
+                        hook.add(new MethodInsnNode(Opcodes.INVOKESTATIC, VIRTUAL_HOOK_OWNER,
+                            "appendKnownStacks",
+                            "(Ljava/util/List;Lnet/minecraft/entity/player/EntityPlayerMP;)Ljava/util/List;", false));
+                        target.instructions.insert(call, hook);
+                        appended++;
+                    }
+                }
+                insn = next;
+            }
+
+            AbstractInsnNode finalStackStore = null;
+            for (insn = target.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                if (insn instanceof VarInsnNode && insn.getOpcode() == Opcodes.ASTORE
+                    && ((VarInsnNode) insn).var == stack) finalStackStore = insn;
+            }
+            if (appended != 1 || finalStackStore == null) {
+                log("Could not locate SSN's final physical request result; virtual integration skipped.");
+                return basicClass;
+            }
+
+            InsnList resolve = new InsnList();
+            resolve.add(new VarInsnNode(Opcodes.ALOAD, stack));
+            resolve.add(new VarInsnNode(Opcodes.ALOAD, player));
+            resolve.add(new VarInsnNode(Opcodes.ALOAD, message));
+            resolve.add(new FieldInsnNode(Opcodes.GETFIELD, node.name, "stack", "Lnet/minecraft/item/ItemStack;"));
+            resolve.add(new VarInsnNode(Opcodes.ALOAD, message));
+            resolve.add(new FieldInsnNode(Opcodes.GETFIELD, node.name, "mouseButton", "I"));
+            resolve.add(new VarInsnNode(Opcodes.ALOAD, message));
+            resolve.add(new FieldInsnNode(Opcodes.GETFIELD, node.name, "ctrl", "Z"));
+            resolve.add(new VarInsnNode(Opcodes.ALOAD, message));
+            resolve.add(new FieldInsnNode(Opcodes.GETFIELD, node.name, "shift", "Z"));
+            resolve.add(new MethodInsnNode(Opcodes.INVOKESTATIC, VIRTUAL_HOOK_OWNER,
+                "resolveVirtualRequest",
+                "(Lnet/minecraft/item/ItemStack;Lnet/minecraft/entity/player/EntityPlayerMP;Lnet/minecraft/item/ItemStack;IZZ)Lnet/minecraft/item/ItemStack;",
+                false));
+            resolve.add(new VarInsnNode(Opcodes.ASTORE, stack));
+            target.instructions.insert(finalStackStore, resolve);
+
+            log("SSN RequestMessage ProjectE virtual-stock hooks installed.");
+            return writeClass(node);
+        } catch (Throwable error) {
+            log("Could not transform SSN RequestMessage: " + error);
+            return basicClass;
+        }
     }
 
     private static byte[] transformCursorInsert(byte[] basicClass) {
