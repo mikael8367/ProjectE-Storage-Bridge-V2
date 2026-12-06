@@ -20,6 +20,16 @@ Mod para Minecraft **1.12.2**, baseado em **Minecraft Forge 14.23.5.2860** e **J
 
 ## Integração
 
+### Receita e EMC do cabo verde
+
+O cabo pode ser fabricado na bancada com a seguinte receita:
+
+- 4 barras de ferro;
+- 2 redstones;
+- 1 corante verde (cactus green).
+
+O ProjectE registra **1.168 EMC** para o cabo, equivalente à soma dos valores padrão dos ingredientes: 4 × 256 + 2 × 64 + 16. Esse valor usa os valores padrão do ProjectE 1.12.2; pacotes que alterem o EMC dos ingredientes também podem alterar a equivalência econômica da receita.
+
 O cabo verde funciona como um nó conectável da Simple Storage Network. Ele não possui inventário, GUI nem tela própria ao ser clicado.
 
 Cada cabo colocado por um jogador real no servidor grava no tile entity o UUID de quem o colocou. A atribuição não aceita dados de proprietário vindos do NBT do item; a colocação por fake players, jogadores fora do servidor, ou dados antigos sem UUID deixa o cabo sem dono. O UUID persiste no NBT do tile no mundo, mas não é gravado no item ao quebrar o bloco, então uma recolocação tem novo dono. Não há migração automática para cabos antigos. O resolvedor considera somente as posições informadas pela SSN: cabo sem dono, donos diferentes, posição listada descarregada ou erro produzem nenhum dono. Ele não comprova que a lista esteja completa e não deve autorizar conversão sem essa comprovação. Isso não habilita conversão automática nem manual em EMC.
