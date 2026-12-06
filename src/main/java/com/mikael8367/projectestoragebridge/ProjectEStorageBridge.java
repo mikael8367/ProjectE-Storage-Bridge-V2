@@ -1,6 +1,11 @@
 package com.mikael8367.projectestoragebridge;
 
 import com.mikael8367.projectestoragebridge.block.TileGreenStorageCable;
+import com.mikael8367.projectestoragebridge.registry.ModBlocks;
+import moze_intel.projecte.api.ProjectEAPI;
+import net.minecraft.init.Items;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.event.FMLInitializationEvent;
@@ -18,6 +23,8 @@ import org.apache.logging.log4j.Logger;
     dependencies = "required-after:projecte@[1.12.2-PE1.4.1];required-after:storagenetwork@[2.0.1]"
 )
 public class ProjectEStorageBridge {
+
+    private static final int GREEN_STORAGE_CABLE_EMC = 1168;
 
     @Mod.Instance(ModInfo.MOD_ID)
     public static ProjectEStorageBridge INSTANCE;
@@ -45,5 +52,19 @@ public class ProjectEStorageBridge {
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
         // O cabo não abre GUI. A interface usada é somente a Mesa nativa do ProjectE.
+        // EMC = 4 iron ingots (4 * 256) + 2 redstone (2 * 64) + 1 green dye (16).
+        Item cableItem = Item.getItemFromBlock(ModBlocks.GREEN_STORAGE_CABLE);
+        if (cableItem == Items.AIR) {
+            LOGGER.error("Não foi possível registrar o EMC do cabo: ItemBlock não encontrado.");
+            return;
+        }
+
+        if (ProjectEAPI.getEMCProxy() == null) {
+            LOGGER.error("Não foi possível registrar o EMC do cabo: API do ProjectE indisponível.");
+            return;
+        }
+
+        ProjectEAPI.getEMCProxy().registerCustomEMC(new ItemStack(cableItem), GREEN_STORAGE_CABLE_EMC);
+        LOGGER.info("EMC do cabo verde registrado: {}.", GREEN_STORAGE_CABLE_EMC);
     }
 }
