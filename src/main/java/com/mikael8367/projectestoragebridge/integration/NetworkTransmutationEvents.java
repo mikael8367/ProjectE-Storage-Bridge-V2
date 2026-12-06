@@ -419,18 +419,22 @@ public class NetworkTransmutationEvents {
 
         if (provider != null) {
             for (ItemStack stack : stacks) {
-                if (stack == null || stack.isEmpty() || !provider.hasKnowledge(stack)) {
-                    continue;
-                }
-
-                // ProjectE full-knowledge mode makes hasKnowledge true for every item
-                // and refuses ordinary removals. Keep the ledger for a later retry.
-                if (provider.hasFullKnowledge()) {
-                    cleanupComplete = false;
+                if (stack == null || stack.isEmpty()) {
                     continue;
                 }
 
                 try {
+                    if (!provider.hasKnowledge(stack)) {
+                        continue;
+                    }
+
+                    // ProjectE full-knowledge mode makes hasKnowledge true for every item
+                    // and refuses ordinary removals. Keep the ledger for a later retry.
+                    if (provider.hasFullKnowledge()) {
+                        cleanupComplete = false;
+                        continue;
+                    }
+
                     provider.removeKnowledge(stack);
                     if (provider.hasKnowledge(stack)) {
                         cleanupComplete = false;
@@ -442,7 +446,7 @@ public class NetworkTransmutationEvents {
                 } catch (RuntimeException exception) {
                     cleanupComplete = false;
                     ProjectEStorageBridge.LOGGER.error(
-                        "Falha ao remover conhecimento temporário {} do jogador {}.",
+                        "Falha ao verificar ou remover conhecimento temporário {} do jogador {}.",
                         stack, player.getUniqueID(), exception
                     );
                 }
