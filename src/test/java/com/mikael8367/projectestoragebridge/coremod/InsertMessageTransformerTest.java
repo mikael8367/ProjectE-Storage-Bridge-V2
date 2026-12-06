@@ -205,18 +205,37 @@ public class InsertMessageTransformerTest {
     }
 
     @Test
-    public void nativeInsertionBytecodeIsNotTransformed() throws Exception {
+    public void manualCursorAndShiftClickBytecodeUsesGuardedConversionHooks() throws Exception {
         InsertMessageTransformer transformer = new InsertMessageTransformer();
-        String[] targets = { CURSOR_TARGET, SHIFT_CLICK_TARGET };
-        for (String target : targets) {
-            byte[] original = readDependencyClass(target + ".class");
-            assertSame("Insertion must remain on the native SSN path", original,
-                transformer.transform(target.replace('/', '.'), target.replace('/', '.'), original));
-        }
-        byte[] cursor = createCursorInsertClass(2);
-        assertSame(cursor, transformer.transform(CURSOR_TARGET.replace('/', '.'), CURSOR_TARGET.replace('/', '.'), cursor));
-        byte[] shift = createShiftClickClass(1);
-        assertSame(shift, transformer.transform(SHIFT_CLICK_TARGET.replace('/', '.'), SHIFT_CLICK_TARGET.replace('/', '.'), shift));
+        byte[] cursor = readDependencyClass(CURSOR_TARGET + ".class");
+        byte[] transformedCursor = transformer.transform(
+            CURSOR_TARGET.replace('/', '.'), CURSOR_TARGET.replace('/', '.'), cursor);
+        assertNotSame("Cursor insertion handler must be transformed", cursor, transformedCursor);
+        assertHookCount(transformedCursor, 2, "run");
+        assertHookDescriptorContains(transformedCursor, PLAYER_DESC);
+        assertSame("Cursor transformation must be idempotent", transformedCursor,
+            transformer.transform(CURSOR_TARGET.replace('/', '.'), CURSOR_TARGET.replace('/', '.'), transformedCursor));
+
+        byte[] shift = readDependencyClass(SHIFT_CLICK_TARGET + ".class");
+        byte[] transformedShift = transformer.transform(
+            SHIFT_CLICK_TARGET.replace('/', '.'), SHIFT_CLICK_TARGET.replace('/', '.'), shift);
+        assertNotSame("Player shift-click handler must be transformed", shift, transformedShift);
+        assertHookCount(transformedShift, 1, null);
+        assertHookDescriptorContains(transformedShift, ENTITY_PLAYER_DESC);
+        assertSame("Shift-click transformation must be idempotent", transformedShift,
+            transformer.transform(SHIFT_CLICK_TARGET.replace('/', '.'), SHIFT_CLICK_TARGET.replace('/', '.'), transformedShift));
+
+        byte[] syntheticCursor = createCursorInsertClass(2);
+        byte[] syntheticCursorResult = transformer.transform(
+            CURSOR_TARGET.replace('/', '.'), CURSOR_TARGET.replace('/', '.'), syntheticCursor);
+        assertNotSame(syntheticCursor, syntheticCursorResult);
+        assertHookCount(syntheticCursorResult, 2, "run");
+
+        byte[] syntheticShift = createShiftClickClass(1);
+        byte[] syntheticShiftResult = transformer.transform(
+            SHIFT_CLICK_TARGET.replace('/', '.'), SHIFT_CLICK_TARGET.replace('/', '.'), syntheticShift);
+        assertNotSame(syntheticShift, syntheticShiftResult);
+        assertHookCount(syntheticShiftResult, 1, null);
     }
 
     @Test
