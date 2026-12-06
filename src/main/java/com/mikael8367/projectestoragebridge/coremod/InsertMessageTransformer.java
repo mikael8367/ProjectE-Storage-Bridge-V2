@@ -31,6 +31,17 @@ public final class InsertMessageTransformer implements IClassTransformer {
         "mrriegel.storagenetwork.gui.ContainerNetworkBase";
     private static final String REQUEST_TARGET =
         "mrriegel.storagenetwork.network.RequestMessage";
+
+    // These containers periodically replace the terminal's list with TileMaster.getStacks().
+    // That list is physical-only unless the same virtual-stock hook is applied there too.
+    private static final String REQUEST_CONTAINER_TARGET =
+        "mrriegel.storagenetwork.block.request.ContainerRequest";
+    private static final String FAST_REQUEST_CONTAINER_TARGET =
+        "mrriegel.storagenetwork.gui.fb.ContainerFastRequest";
+    private static final String REMOTE_CONTAINER_TARGET =
+        "mrriegel.storagenetwork.item.remote.ContainerRemote";
+    private static final String FAST_REMOTE_CONTAINER_TARGET =
+        "mrriegel.storagenetwork.gui.fb.ContainerFastRemote";
     private static final String TILE_MASTER =
         "mrriegel/storagenetwork/block/master/TileMaster";
     private static final String TILE_MASTER_DESC = "L" + TILE_MASTER + ";";
@@ -57,6 +68,22 @@ public final class InsertMessageTransformer implements IClassTransformer {
 
         if (matches(REQUEST_TARGET, name, transformedName)) {
             return transformRequestMessage(basicClass);
+        }
+
+        if (matches(REQUEST_CONTAINER_TARGET, name, transformedName)) {
+            return transformPeriodicRefresh(basicClass, "ContainerRequest");
+        }
+
+        if (matches(FAST_REQUEST_CONTAINER_TARGET, name, transformedName)) {
+            return transformPeriodicRefresh(basicClass, "ContainerFastRequest");
+        }
+
+        if (matches(REMOTE_CONTAINER_TARGET, name, transformedName)) {
+            return transformPeriodicRefresh(basicClass, "ContainerRemote");
+        }
+
+        if (matches(FAST_REMOTE_CONTAINER_TARGET, name, transformedName)) {
+            return transformPeriodicRefresh(basicClass, "ContainerFastRemote");
         }
 
         return basicClass;
@@ -209,6 +236,129 @@ public final class InsertMessageTransformer implements IClassTransformer {
             return writeClass(node);
         } catch (Throwable error) {
             log("Could not transform SSN RequestMessage: " + error);
+            return basicClass;
+        }
+    }
+
+    /**
+     * SSN's request containers refresh the terminal every 40 ticks by sending
+     * TileMaster.getStacks() directly. That bypasses RequestMessage, so without
+     * this hook the first virtual list is later overwritten by physical stock.
+     *
+     * The four target containers cover the normal/fast request table and remote.
+     * This method is deliberately fail-closed: it patches only one canInteractWith
+     * method with one direct TileMaster.getStacks call and a unique TileMaster local.
+     */
+    private static byte[] transformPeriodicRefresh(byte[] basicClass, String containerName) {
+        try {
+            ClassNode node = new ClassNode();
+            new ClassReader(basicClass).accept(node, ClassReader.EXPAND_FRAMES);
+
+            MethodNode target = null;
+            MethodInsnNode getStacksCall = null;
+            int existingAppendHooks = 0;
+            int getStacksCalls = 0;
+            int masterLocal = -1;
+
+            for (Object methodObject : node.methods) {
+                MethodNode method = (MethodNode) methodObject;
+                if (!"(Lnet/minecraft/entity/player/EntityPlayer;)Z".equals(method.desc)
+                    || (method.access & Opcodes.ACC_STATIC) != 0) {
+                    continue;
+                }
+
+                int methodGetStacks = 0;
+                int methodAppendHooks = 0;
+                MethodInsnNode methodGetStacksCall = null;
+                for (AbstractInsnNode instruction = method.instructions.getFirst();
+                     instruction != null; instruction = instruction.getNext()) {
+                    if (!(instruction instanceof MethodInsnNode)) {
+                        continue;
+                    }
+                    MethodInsnNode call = (MethodInsnNode) instruction;
+                    if (TILE_MASTER.equals(call.owner) && "getStacks".equals(call.name)
+                        && "()Ljava/util/List;".equals(call.desc)) {
+                        methodGetStacks++;
+                        methodGetStacksCall = call;
+                    }
+                    if (VIRTUAL_HOOK_OWNER.equals(call.owner)
+                        && "appendKnownStacks".equals(call.name)) {
+                        methodAppendHooks++;
+                    }
+                }
+
+                if (methodGetStacks == 0 && methodAppendHooks == 0) {
+                    continue;
+                }
+                if (target != null) {
+                    log(containerName + " has ambiguous periodic stack-refresh methods; left untouched.");
+                    return basicClass;
+                }
+
+                target = method;
+                getStacksCalls = methodGetStacks;
+                existingAppendHooks = methodAppendHooks;
+                getStacksCall = methodGetStacksCall;
+            }
+
+            if (target == null) {
+                log(containerName + " periodic getStacks refresh method was not found.");
+                return basicClass;
+            }
+
+            if (getStacksCalls == 1 && existingAppendHooks == 1) {
+                return basicClass;
+            }
+            if (getStacksCalls != 1 || existingAppendHooks != 0
+                || target.localVariables == null) {
+                log(containerName + " periodic refresh bytecode mismatch (getStacks="
+                    + getStacksCalls + ", appendHooks=" + existingAppendHooks
+                    + "); class left untouched.");
+                return basicClass;
+            }
+
+            int masterLocals = 0;
+            for (Object localObject : target.localVariables) {
+                LocalVariableNode local = (LocalVariableNode) localObject;
+                if (TILE_MASTER_DESC.equals(local.desc)) {
+                    masterLocal = local.index;
+                    masterLocals++;
+                }
+            }
+            if (masterLocals != 1 || masterLocal < 0 || getStacksCall == null) {
+                log(containerName + " TileMaster local was missing or ambiguous; class left untouched.");
+                return basicClass;
+            }
+
+            AbstractInsnNode previous = getStacksCall.getPrevious();
+            while (previous != null && (previous.getType() == AbstractInsnNode.LABEL
+                || previous.getType() == AbstractInsnNode.LINE
+                || previous.getType() == AbstractInsnNode.FRAME)) {
+                previous = previous.getPrevious();
+            }
+            if (!(previous instanceof VarInsnNode)
+                || previous.getOpcode() != Opcodes.ALOAD
+                || ((VarInsnNode) previous).var != masterLocal) {
+                log(containerName + " getStacks receiver did not match the TileMaster local; class left untouched.");
+                return basicClass;
+            }
+
+            InsnList hook = new InsnList();
+            hook.add(new VarInsnNode(Opcodes.ALOAD, 1));
+            hook.add(new org.objectweb.asm.tree.TypeInsnNode(
+                Opcodes.CHECKCAST, "net/minecraft/entity/player/EntityPlayerMP"));
+            hook.add(new VarInsnNode(Opcodes.ALOAD, masterLocal));
+            hook.add(new MethodInsnNode(Opcodes.INVOKESTATIC, VIRTUAL_HOOK_OWNER,
+                "appendKnownStacks",
+                "(Ljava/util/List;Lnet/minecraft/entity/player/EntityPlayerMP;"
+                    + "Lmrriegel/storagenetwork/block/master/TileMaster;)Ljava/util/List;",
+                false));
+            target.instructions.insert(getStacksCall, hook);
+
+            log("SSN " + containerName + " periodic virtual-stock refresh hook installed.");
+            return writeClass(node);
+        } catch (Throwable error) {
+            log("Could not transform SSN " + containerName + " periodic refresh: " + error);
             return basicClass;
         }
     }
