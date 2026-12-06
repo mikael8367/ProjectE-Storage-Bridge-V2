@@ -82,3 +82,13 @@ jar {
         ])
     }
 }
+
+// Include full exception details when a test fails on CI.
+test {
+    testLogging {
+        events "failed"
+        exceptionFormat "full"
+        showCauses true
+        showStackTraces true
+    }
+}
