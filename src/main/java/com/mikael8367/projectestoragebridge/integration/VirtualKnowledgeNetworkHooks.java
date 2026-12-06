@@ -26,6 +26,9 @@ import java.util.List;
  */
 public final class VirtualKnowledgeNetworkHooks {
 
+    // Fail-closed until virtual item delivery/debit has been validated in-game.
+    static final boolean VIRTUAL_KNOWLEDGE_HOOKS_ENABLED = false;
+
     private VirtualKnowledgeNetworkHooks() {
     }
 
@@ -34,6 +37,9 @@ public final class VirtualKnowledgeNetworkHooks {
      * The returned list is a defensive snapshot; storage-owned stacks are never mutated.
      */
     public static List<ItemStack> appendKnownStacks(List<ItemStack> networkStacks, EntityPlayerMP player, TileMaster master) {
+        if (!VIRTUAL_KNOWLEDGE_HOOKS_ENABLED) {
+            return networkStacks;
+        }
         if (networkStacks == null || player == null || player.world == null || player.world.isRemote
             || !TileGreenStorageCable.networkContainsBridgeCable(master)) {
             return networkStacks;
@@ -95,6 +101,9 @@ public final class VirtualKnowledgeNetworkHooks {
                                                    int mouseButton,
                                                    boolean ctrl,
                                                    boolean shift) {
+        if (!VIRTUAL_KNOWLEDGE_HOOKS_ENABLED) {
+            return physicalResult;
+        }
         if (physicalResult == null || player == null || player.world == null || player.world.isRemote
             || !TileGreenStorageCable.networkContainsBridgeCable(master)
             || requested == null || requested.isEmpty()) {
