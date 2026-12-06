@@ -33,7 +33,7 @@ jobs:
       - name: Build and run tests
         run: gradle --no-daemon clean build
 
-      - name: Verify experimental fail-closed packaging
+      - name: Verify coremod and virtual-stock packaging
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -71,10 +71,13 @@ jobs:
                       key, value = line.split(": ", 1)
                       attributes[key.strip().lower()] = value.strip()
 
-              # The experimental safety build deliberately does not register
-              # the legacy coremod. Never allow it to be silently re-enabled.
-              if "fmlcoreplugin" in attributes:
-                  raise SystemExit("Fail-closed build must not register FMLCorePlugin")
+              expected_coremod = "com.mikael8367.projectestoragebridge.coremod.ProjectEStorageBridgeLoadingPlugin"
+              if attributes.get("fmlcoreplugin") != expected_coremod:
+                  raise SystemExit("Missing or incorrect FMLCorePlugin manifest entry")
+              if attributes.get("fmlcoreplugincontainsfmlmod", "").lower() != "true":
+                  raise SystemExit("FMLCorePluginContainsFMLMod must be true")
+              if attributes.get("forceloadasmod", "").lower() != "true":
+                  raise SystemExit("ForceLoadAsMod must be true")
 
               required = [
                   "com/mikael8367/projectestoragebridge/coremod/ProjectEStorageBridgeLoadingPlugin.class",
@@ -96,15 +99,15 @@ jobs:
               if missing:
                   raise SystemExit("Coremod classes missing from JAR: " + ", ".join(missing))
 
-          print("Experimental fail-closed manifest, metadata and classes verified.")
+          print("Coremod manifest, metadata and virtual-stock classes verified.")
           PY
 
       - name: Publish build summary
         if: success()
         run: |
           JAR="$(find build/libs -maxdepth 1 -type f -name '*.jar' -print -quit)"
-          echo "## Experimental fail-closed Forge mod JAR" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Conversions are disabled; not validated in Minecraft. Do not use on a main world." >> "$GITHUB_STEP_SUMMARY"
+          echo "## ProjectE virtual-stock Forge mod JAR" >> "$GITHUB_STEP_SUMMARY"
+          echo "- ProjectE virtual stock is enabled for bridge-cable networks; manual item-to-EMC conversion remains disabled." >> "$GITHUB_STEP_SUMMARY"
           echo "- File: $(basename "$JAR")" >> "$GITHUB_STEP_SUMMARY"
           echo "- Minecraft: 1.12.2" >> "$GITHUB_STEP_SUMMARY"
           echo "- Forge: 14.23.5.2860" >> "$GITHUB_STEP_SUMMARY"
