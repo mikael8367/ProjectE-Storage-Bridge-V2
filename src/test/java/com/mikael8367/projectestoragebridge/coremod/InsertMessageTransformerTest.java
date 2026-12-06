@@ -205,66 +205,39 @@ public class InsertMessageTransformerTest {
     }
 
     @Test
-    public void transformsBothLeftAndRightClickInsertionPaths() {
-        byte[] original = createCursorInsertClass(2);
-        byte[] transformed = new InsertMessageTransformer().transform(
-            CURSOR_TARGET.replace('/', '.'), CURSOR_TARGET.replace('/', '.'), original
-        );
-
-        assertNotSame(original, transformed);
-        assertHookCount(transformed, 2, "run");
+    public void nativeInsertionBytecodeIsNotTransformed() throws Exception {
+        InsertMessageTransformer transformer = new InsertMessageTransformer();
+        String[] targets = { CURSOR_TARGET, SHIFT_CLICK_TARGET };
+        for (String target : targets) {
+            byte[] original = readDependencyClass(target + ".class");
+            assertSame("Insertion must remain on the native SSN path", original,
+                transformer.transform(target.replace('/', '.'), target.replace('/', '.'), original));
+        }
+        byte[] cursor = createCursorInsertClass(2);
+        assertSame(cursor, transformer.transform(CURSOR_TARGET.replace('/', '.'), CURSOR_TARGET.replace('/', '.'), cursor));
+        byte[] shift = createShiftClickClass(1);
+        assertSame(shift, transformer.transform(SHIFT_CLICK_TARGET.replace('/', '.'), SHIFT_CLICK_TARGET.replace('/', '.'), shift));
     }
 
     @Test
-    public void transformsTheActualSimpleStorageNetworkCursorHandler() throws Exception {
-        byte[] original = readDependencyClass(CURSOR_TARGET + ".class");
-        byte[] transformed = new InsertMessageTransformer().transform(
-            CURSOR_TARGET.replace('/', '.'), CURSOR_TARGET.replace('/', '.'), original
-        );
-
-        assertNotSame("The pinned SSN cursor bytecode must match the expected structure", original, transformed);
-        assertHookCount(transformed, 2, "run");
-    }
-
-    @Test
-    public void transformsTheActualSimpleStorageNetworkShiftClickHandler() throws Exception {
-        byte[] original = readDependencyClass(SHIFT_CLICK_TARGET + ".class");
-        byte[] transformed = new InsertMessageTransformer().transform(
-            SHIFT_CLICK_TARGET.replace('/', '.'), SHIFT_CLICK_TARGET.replace('/', '.'), original
-        );
-
-        assertNotSame("The pinned SSN ContainerNetworkBase bytecode must match the expected structure",
-            original, transformed);
-        assertHookCount(transformed, 1, null);
-    }
-
-    @Test
-    public void transformsSyntheticShiftClickAndKeepsPlayerArgument() {
-        byte[] original = createShiftClickClass(1);
-        byte[] transformed = new InsertMessageTransformer().transform(
-            SHIFT_CLICK_TARGET.replace('/', '.'), SHIFT_CLICK_TARGET.replace('/', '.'), original
-        );
-
-        assertNotSame(original, transformed);
-        assertHookCount(transformed, 1, null);
-        assertHookDescriptorContains(transformed, ENTITY_PLAYER_DESC);
-    }
-
-    @Test
-    public void doesNotTransformEitherTargetClassTwice() {
-        byte[] cursor = new InsertMessageTransformer().transform(
-            CURSOR_TARGET.replace('/', '.'), CURSOR_TARGET.replace('/', '.'), createCursorInsertClass(2)
-        );
-        assertSame(cursor, new InsertMessageTransformer().transform(
-            CURSOR_TARGET.replace('/', '.'), CURSOR_TARGET.replace('/', '.'), cursor
-        ));
-
-        byte[] shift = new InsertMessageTransformer().transform(
-            SHIFT_CLICK_TARGET.replace('/', '.'), SHIFT_CLICK_TARGET.replace('/', '.'), createShiftClickClass(1)
-        );
-        assertSame(shift, new InsertMessageTransformer().transform(
-            SHIFT_CLICK_TARGET.replace('/', '.'), SHIFT_CLICK_TARGET.replace('/', '.'), shift
-        ));
+    public void virtualResolverLeavesDeliveryToSsn() throws Exception {
+        ClassNode node = new ClassNode();
+        new ClassReader(readDependencyClass(VIRTUAL_HOOK_OWNER + ".class")).accept(node, 0);
+        boolean found = false;
+        for (Object methodObject : node.methods) {
+            MethodNode method = (MethodNode) methodObject;
+            if (!"resolveVirtualRequest".equals(method.name)) continue;
+            found = true;
+            for (AbstractInsnNode instruction : method.instructions.toArray()) {
+                if (instruction instanceof MethodInsnNode) {
+                    MethodInsnNode call = (MethodInsnNode) instruction;
+                    org.junit.Assert.assertFalse("Resolver must not deliver items itself",
+                        "net/minecraftforge/items/ItemHandlerHelper".equals(call.owner)
+                        && "giveItemToPlayer".equals(call.name));
+                }
+            }
+        }
+        org.junit.Assert.assertTrue("Virtual resolver must exist", found);
     }
 
     @Test
