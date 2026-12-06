@@ -163,7 +163,7 @@ public final class InsertMessageTransformer implements IClassTransformer {
                     }
                     MethodInsnNode call = (MethodInsnNode) insn;
                     if (!"net/minecraft/item/ItemStack".equals(call.owner)
-                        || !"isEmpty".equals(call.name) || !"()Z".equals(call.desc)) {
+                        || !"()Z".equals(call.desc)) {
                         continue;
                     }
                     AbstractInsnNode previous = insn.getPrevious();
