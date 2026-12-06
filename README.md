@@ -13,7 +13,7 @@ Quando um jogador coloca manualmente um item na rede pelo terminal da Simple Sto
 - o servidor identifica o jogador e a quantidade realmente aceita pela rede;
 - o valor de venda é consultado pela API oficial do ProjectE;
 - a integração tenta retirar da rede exatamente a mesma quantidade e o mesmo item (incluindo metadados e NBT);
-- somente após confirmar a retirada, o EMC é creditado ao jogador que fez a inserção e sincronizado pelo ProjectE;
+- somente após confirmar a retirada, o item é aprendido permanentemente na Mesa de Transmutação e o EMC é creditado ao jogador que fez a inserção;
 - itens sem valor de venda positivo, saldos que excederiam o limite numérico ou retiradas incompletas não geram EMC;
 - inserções feitas por importadores e outras automações não passam pela mensagem de inserção manual e não são convertidas.
 
@@ -23,7 +23,7 @@ Quando a Mesa de Transmutação do ProjectE é aberta ao lado de um cabo conecta
 
 - os itens armazenados na rede que possuem EMC válido são adicionados temporariamente ao conhecimento de transmutação do jogador;
 - a lista é apresentada pela interface original do ProjectE;
-- ao retirar um item, o próprio slot de saída do ProjectE calcula e desconta o EMC;
+- itens convertidos pela inserção manual continuam aprendidos permanentemente na Mesa; ao retirar outros itens, o próprio slot de saída do ProjectE calcula e desconta o EMC;
 - itens que permaneceram na rede por automação continuam disponíveis como conhecimento temporário;
 - ao fechar a Mesa, os conhecimentos temporários adicionados por essa conexão são removidos.
 

@@ -116,6 +116,25 @@ public final class ManualNetworkEmcHooks {
             return remaining;
         }
 
+        // Permanently learn the converted item in ProjectE's transmutation table.
+        // This makes the deposited item stay available as knowledge even though the
+        // physical stack has been consumed to create EMC.
+        boolean learnedHere = false;
+        try {
+            if (!provider.hasKnowledge(submittedTemplate)) {
+                learnedHere = provider.addKnowledge(submittedTemplate.copy());
+                if (!learnedHere && !provider.hasKnowledge(submittedTemplate)) {
+                    logWarn("ProjectE refused to learn the deposited item; restoring the extracted items.");
+                    restoreExtracted(master, player, extracted);
+                    return remaining;
+                }
+            }
+        } catch (RuntimeException knowledgeError) {
+            logError("ProjectE could not save transmutation knowledge; restoring the extracted items.", knowledgeError);
+            restoreExtracted(master, player, extracted);
+            return remaining;
+        }
+
         boolean credited;
         try {
             provider.setEmc(emcAfter);
@@ -129,6 +148,9 @@ public final class ManualNetworkEmcHooks {
         }
 
         if (!credited) {
+            if (learnedHere) {
+                rollbackKnowledge(provider, submittedTemplate, player);
+            }
             restoreExtracted(master, player, extracted);
             return remaining;
         }
@@ -155,6 +177,18 @@ public final class ManualNetworkEmcHooks {
             && extracted.getItem() == template.getItem()
             && extracted.getItemDamage() == template.getItemDamage()
             && ItemStack.areItemStackTagsEqual(extracted, template);
+    }
+
+    private static void rollbackKnowledge(IKnowledgeProvider provider, ItemStack stack,
+                                          EntityPlayerMP player) {
+        try {
+            if (provider.hasKnowledge(stack) && !provider.removeKnowledge(stack)
+                && provider.hasKnowledge(stack)) {
+                logWarn("Could not roll back newly learned transmutation knowledge for " + stack + ".");
+            }
+        } catch (RuntimeException error) {
+            logError("Failed to roll back transmutation knowledge after an EMC credit failure.", error);
+        }
     }
 
     private static boolean safeReadEmc(IKnowledgeProvider provider, long expected) {
