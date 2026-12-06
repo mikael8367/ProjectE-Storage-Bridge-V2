@@ -69,8 +69,7 @@ public final class VirtualKnowledgeNetworkHooks {
                     continue;
                 }
 
-                long affordable = availableEmc / unitEmc;
-                int virtualCount = (int) Math.min((long) Integer.MAX_VALUE, affordable);
+                int virtualCount = VirtualKnowledgeStackMath.affordableCount(availableEmc, unitEmc);
                 if (virtualCount <= 0) {
                     continue;
                 }
@@ -141,8 +140,9 @@ public final class VirtualKnowledgeNetworkHooks {
             int requestedCount = (ctrl || mouseButton != 0)
                 ? 1 : Math.max(1, template.getMaxStackSize());
             int physicalCount = physicalResult.isEmpty() ? 0 : physicalResult.getCount();
-            int remainingRequest = Math.max(0, requestedCount - physicalCount);
-            int amount = (int) Math.min((long) remainingRequest, availableBefore / unitEmc);
+            int amount = VirtualKnowledgeStackMath.topUpCount(
+                requestedCount, physicalCount, availableBefore, unitEmc
+            );
             if (amount <= 0) {
                 return physicalResult;
             }
