@@ -8,14 +8,14 @@ O cabo verde funciona como um nó conectável da Simple Storage Network. Ele nã
 
 ### EMC ao inserir itens manualmente
 
-Quando um jogador coloca manualmente um item na rede pelo terminal da Simple Storage Network:
+Quando um jogador coloca manualmente um item na rede pela interface da Simple Storage Network — usando o cursor ou o shift-click do inventário:
 
 - o servidor identifica o jogador e a quantidade realmente aceita pela rede;
 - o valor de venda é consultado pela API oficial do ProjectE;
 - a integração tenta retirar da rede exatamente a mesma quantidade e o mesmo item (incluindo metadados e NBT);
 - somente após confirmar a retirada, o item é aprendido permanentemente na Mesa de Transmutação e o EMC é creditado ao jogador que fez a inserção;
 - itens sem valor de venda positivo, saldos que excederiam o limite numérico ou retiradas incompletas não geram EMC;
-- inserções feitas por importadores e outras automações não passam pela mensagem de inserção manual e não são convertidas.
+- inserções feitas por importadores e outras automações não passam pelos dois caminhos manuais interceptados e não são convertidas.
 
 ### Mesa de Transmutação
 

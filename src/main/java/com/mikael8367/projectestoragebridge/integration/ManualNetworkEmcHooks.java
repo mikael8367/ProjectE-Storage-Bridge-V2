@@ -27,7 +27,15 @@ public final class ManualNetworkEmcHooks {
         if (master == null || stack == null || stack.isEmpty()) {
             return master == null || stack == null ? 0 : stack.getCount();
         }
-        return master.insertStack(stack.copy(), simulate);
+        if (simulate) {
+            return master.insertStack(stack.copy(), true);
+        }
+        // The client-side container can execute locally too. Do not mutate client
+        // inventories; the authoritative server call receives EntityPlayerMP.
+        if (player == null || player.world == null || player.world.isRemote) {
+            return stack.getCount();
+        }
+        return insertNormally(master, stack, new ItemStackMatcher(stack.copy(), true, false, true));
     }
 
     /**
@@ -45,8 +53,13 @@ public final class ManualNetworkEmcHooks {
         template.setCount(1);
         final ItemStackMatcher matcher = new ItemStackMatcher(template, true, false, true);
 
-        if (simulate || player == null || player.world == null || player.world.isRemote) {
-            return master.insertStack(stack.copy(), simulate);
+        if (simulate) {
+            return master.insertStack(stack.copy(), true);
+        }
+        // EMC is player-owned, so a missing or client-side player must never mutate
+        // the authoritative network through this conversion hook.
+        if (player == null || player.world == null || player.world.isRemote) {
+            return submittedCount;
         }
 
         final IKnowledgeProvider provider =
@@ -54,7 +67,7 @@ public final class ManualNetworkEmcHooks {
         final IEMCProxy emcProxy = ProjectEAPI.getEMCProxy();
 
         if (provider == null || emcProxy == null) {
-            return master.insertStack(stack.copy(), false);
+            return insertNormally(master, stack, matcher);
         }
 
         final long unitSellValue;
@@ -62,11 +75,11 @@ public final class ManualNetworkEmcHooks {
             unitSellValue = emcProxy.getSellValue(template);
         } catch (RuntimeException error) {
             logWarn("Could not calculate ProjectE EMC for a manual SSN insertion.", error);
-            return master.insertStack(stack.copy(), false);
+            return insertNormally(master, stack, matcher);
         }
 
         if (unitSellValue <= 0L) {
-            return master.insertStack(stack.copy(), false);
+            return insertNormally(master, stack, matcher);
         }
 
         final int stockBefore;
@@ -77,8 +90,8 @@ public final class ManualNetworkEmcHooks {
             simulatedRemaining = master.insertStack(stack.copy(), true);
             balanceBefore = provider.getEmc();
         } catch (RuntimeException error) {
-            logWarn("Could not safely simulate a manual SSN insertion; using normal storage.", error);
-            return master.insertStack(stack.copy(), false);
+            logWarn("Could not safely simulate a manual SSN insertion; using guarded normal storage.", error);
+            return insertNormally(master, stack, matcher);
         }
 
         if (simulatedRemaining < 0 || simulatedRemaining > submittedCount) {
@@ -88,7 +101,7 @@ public final class ManualNetworkEmcHooks {
 
         final int simulatedInserted = submittedCount - simulatedRemaining;
         if (simulatedInserted <= 0) {
-            return master.insertStack(stack.copy(), false);
+            return insertNormally(master, stack, matcher);
         }
 
         if ((long) stockBefore + simulatedInserted > Integer.MAX_VALUE) {
@@ -359,6 +372,63 @@ public final class ManualNetworkEmcHooks {
         return remaining;
     }
 
+    /**
+     * Performs an ordinary SSN insert for items without a positive EMC value or
+     * when ProjectE is unavailable. The stock snapshot prevents unmeasurable
+     * inserts from being attempted if a third-party inventory throws.
+     */
+    private static int insertNormally(TileMaster master, ItemStack stack, ItemStackMatcher matcher) {
+        if (master == null || stack == null || stack.isEmpty()) {
+            return stack == null ? 0 : stack.getCount();
+        }
+
+        final int submitted = stack.getCount();
+        final int stockBefore;
+        try {
+            stockBefore = getExactStoredCount(master, matcher);
+        } catch (RuntimeException countError) {
+            logError("Could not snapshot SSN stock; refusing an unmeasurable normal insertion.", countError);
+            return submitted;
+        }
+
+        int reportedRemaining = -1;
+        try {
+            reportedRemaining = master.insertStack(stack.copy(), false);
+            if (reportedRemaining >= 0 && reportedRemaining <= submitted) {
+                // The SSN API returns the authoritative remainder. Prefer it on a
+                // successful call rather than attributing a simultaneous machine
+                // insertion of the same item to this player's cursor.
+                return reportedRemaining;
+            }
+            logWarn("SSN returned an invalid remainder during normal insertion.");
+        } catch (RuntimeException insertError) {
+            logWarn("SSN normal insertion threw; measuring the accepted amount.", insertError);
+        }
+
+        final int stockAfter;
+        try {
+            stockAfter = getExactStoredCount(master, matcher);
+        } catch (RuntimeException countError) {
+            logError(
+                "Could not verify SSN stock after normal insertion; the original cursor stack is retained.",
+                countError
+            );
+            return submitted;
+        }
+
+        long accepted = (long) stockAfter - stockBefore;
+        if (accepted >= 0L && accepted <= submitted) {
+            return submitted - (int) accepted;
+        }
+
+        logError(
+            "SSN normal insertion stock delta was outside the submitted stack range; "
+                + "the original cursor stack was retained.",
+            null
+        );
+        return submitted;
+    }
+
     private static int estimateRemainderAfterUncertainInsert(TileMaster master,
                                                                ItemStackMatcher matcher,
                                                                int stockBefore,
@@ -385,8 +455,22 @@ public final class ManualNetworkEmcHooks {
     }
 
     private static int getExactStoredCount(TileMaster master, ItemStackMatcher matcher) {
-        ItemStack stored = master.request(matcher, Integer.MAX_VALUE, true);
-        return stored == null || stored.isEmpty() ? 0 : stored.getCount();
+        // getStacks() reports all visible network contents. request()/extractStack()
+        // may intentionally reject a storage direction even though its items remain
+        // visible in the SSN terminal, which made stock checks report false zeroes.
+        java.util.List<ItemStack> storedStacks = master.getStacks();
+        if (storedStacks == null || storedStacks.isEmpty()) {
+            return 0;
+        }
+
+        int total = 0;
+        for (ItemStack stored : storedStacks) {
+            if (stored == null || stored.isEmpty() || !matcher.match(stored)) {
+                continue;
+            }
+            total = Math.addExact(total, stored.getCount());
+        }
+        return total;
     }
 
     /**
