@@ -200,9 +200,13 @@ public final class ManualNetworkEmcHooks {
             }
             logWarn(
                 "SSN returned a different stack or amount than requested; "
-                    + "restoring the unexpected extraction and cancelling EMC."
+                    + "restoring the unexpected extraction and cancelling EMC. "
+                    + "The restore routine already returns any unaccepted remainder to the player, "
+                    + "so a second stock reconciliation here would duplicate that remainder."
             );
-            reconcileStoredCount(master, player, matcher, template, expectedStockAfterInsert);
+            // Do not reconcile to expectedStockAfterInsert after restoreUnexpectedExtraction:
+            // that method has already either reinserted the extracted stack or returned its
+            // leftover to the player. Refilling the same deficit would duplicate those items.
             return remaining;
         }
 
