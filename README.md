@@ -22,6 +22,8 @@ Mod para Minecraft **1.12.2**, baseado em **Minecraft Forge 14.23.5.2860** e **J
 
 O cabo verde funciona como um nó conectável da Simple Storage Network. Ele não possui inventário, GUI nem tela própria ao ser clicado.
 
+Cada cabo colocado por um jogador real no servidor grava no tile entity o UUID de quem o colocou. A atribuição não aceita dados de proprietário vindos do NBT do item; a colocação por fake players, jogadores fora do servidor, ou dados antigos sem UUID deixa o cabo sem dono. O UUID persiste no NBT do tile no mundo, mas não é gravado no item ao quebrar o bloco, então uma recolocação tem novo dono. Não há migração automática para cabos antigos. O resolvedor considera somente as posições informadas pela SSN: cabo sem dono, donos diferentes, posição listada descarregada ou erro produzem nenhum dono. Ele não comprova que a lista esteja completa e não deve autorizar conversão sem essa comprovação. Isso não habilita conversão automática nem manual em EMC.
+
 ### Itens conhecidos do ProjectE no terminal SSN
 
 O terminal SSN de uma rede que contém o cabo verde apresenta como estoque virtual os itens conhecidos pelo jogador na Mesa de Transmutação do ProjectE. A integração acrescenta o estoque virtual tanto à resposta inicial quanto às atualizações periódicas dos terminais padrão, rápidos e remotos. Terminais de outras redes, sem esse cabo, mantêm o comportamento normal:
