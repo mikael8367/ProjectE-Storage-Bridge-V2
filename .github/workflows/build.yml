@@ -71,6 +71,7 @@ jobs:
               required = [
                   "com/mikael8367/projectestoragebridge/coremod/ProjectEStorageBridgeLoadingPlugin.class",
                   "com/mikael8367/projectestoragebridge/coremod/InsertMessageTransformer.class",
+                  "com/mikael8367/projectestoragebridge/block/TileGreenStorageCable.class",
                   "com/mikael8367/projectestoragebridge/integration/ManualNetworkEmcHooks.class",
                   "com/mikael8367/projectestoragebridge/integration/VirtualKnowledgeNetworkHooks.class",
                   "com/mikael8367/projectestoragebridge/integration/VirtualKnowledgeStackList.class",
