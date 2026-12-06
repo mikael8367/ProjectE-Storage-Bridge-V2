@@ -40,12 +40,11 @@ public class QuarantinedConversionTransformerRegression20261206Test {
     private static final String TILE_MASTER_DESC = "L" + TILE_MASTER + ";";
 
     @Test
-    public void manualCursorAndShiftClickRemainNativeWhileConversionIsQuarantined() throws Exception {
-        assertFalse("The production conversion gate must remain disabled in this quarantine",
-            conversionHooksEnabled());
+    public void manualCursorAndShiftClickAreTransformedWhenConversionIsEnabled() throws Exception {
+        assertTrue("The guarded production conversion gate must be enabled", conversionHooksEnabled());
         InsertMessageTransformer transformer = new InsertMessageTransformer();
-        assertUntouchedManualPath(transformer, CURSOR, syntheticManualInsert(CURSOR, true, 2), 2);
-        assertUntouchedManualPath(transformer, SHIFT_CLICK,
+        assertTransformedManualPath(transformer, CURSOR, syntheticManualInsert(CURSOR, true, 2), 2);
+        assertTransformedManualPath(transformer, SHIFT_CLICK,
             syntheticManualInsert(SHIFT_CLICK, false, 1), 1);
     }
 
@@ -55,12 +54,12 @@ public class QuarantinedConversionTransformerRegression20261206Test {
         InsertMessageTransformer transformer = new InsertMessageTransformer();
         byte[] transformed = transform(transformer, TILE_MASTER, original);
 
-        // updateImports has no user/player local. The current HEAD does not target
-        // TileMaster for insertion conversion, so its native SSN call is unchanged.
+        // updateImports has no user/player local. It must remain native; only
+        // cursor and player-inventory shift-click deposits are converted.
         assertSame(original, transformed);
         assertEquals(1, countCalls(transformed, TILE_MASTER, "insertStack"));
         assertEquals(0, countCalls(transformed, MANUAL_HOOK, "insertManualStack"));
-        assertFalse("The production conversion gate must remain disabled in this quarantine",
+        assertTrue("Manual conversion is enabled only for explicit player deposits",
             conversionHooksEnabled());
     }
 
@@ -107,14 +106,16 @@ public class QuarantinedConversionTransformerRegression20261206Test {
             appendIndex > getStacksIndex);
     }
 
-    private static void assertUntouchedManualPath(InsertMessageTransformer transformer,
-                                                   String internalName, byte[] original,
-                                                   int expectedInsertCalls) {
+    private static void assertTransformedManualPath(InsertMessageTransformer transformer,
+                                                      String internalName, byte[] original,
+                                                      int expectedHookCalls) {
         byte[] transformed = transform(transformer, internalName, original);
-        assertSame("Quarantined manual insertion must preserve the original byte array for "
+        assertNotSame("Manual insertion must route through the guarded conversion hook for "
             + internalName, original, transformed);
-        assertEquals(expectedInsertCalls, countCalls(transformed, TILE_MASTER, "insertStack"));
-        assertEquals(0, countCalls(transformed, MANUAL_HOOK, "insertManualStack"));
+        assertEquals(expectedHookCalls, countCalls(transformed, MANUAL_HOOK, "insertManualStack"));
+        assertEquals(0, countCalls(transformed, TILE_MASTER, "insertStack"));
+        assertSame("Manual insertion transformation must be idempotent",
+            transformed, transform(transformer, internalName, transformed));
     }
 
     private static byte[] transform(InsertMessageTransformer transformer,
