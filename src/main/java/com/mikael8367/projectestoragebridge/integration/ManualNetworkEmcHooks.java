@@ -284,17 +284,13 @@ public final class ManualNetworkEmcHooks {
         }
 
         try {
-            if (learnedHere || !knowledgeWasPresent) {
-                // The client needs the complete knowledge snapshot only when this
-                // transaction introduced a new ProjectE entry.
-                provider.sync(player);
-            } else {
-                // Existing knowledge is already present client-side. Send only the
-                // updated EMC value instead of serializing every learned ItemStack.
-                BridgeNetwork.syncEmc(player, emcAfter);
-            }
+            // Send only the changed EMC value and, when this transaction taught a
+            // new item, that one knowledge entry. Re-serializing the player's entire
+            // transmutation capability on every deposit caused avoidable delays.
+            ItemStack learnedStack = learnedHere || !knowledgeWasPresent ? template : ItemStack.EMPTY;
+            BridgeNetwork.syncPlayerState(player, emcAfter, learnedStack);
         } catch (RuntimeException syncError) {
-            logError("EMC was credited on the server, but ProjectE could not sync the player's client balance.",
+            logError("EMC was credited on the server, but the compact ProjectE state sync failed.",
                 syncError);
         }
 

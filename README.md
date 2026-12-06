@@ -95,4 +95,4 @@ O arquivo JAR será gerado em `build/libs/`. O workflow do GitHub Actions compil
 
 ### Desempenho e sincronização do EMC
 
-Quando um depósito converte um item que o jogador já conhece, a ponte envia somente o novo saldo de EMC ao cliente. A sincronização completa de conhecimento do ProjectE continua sendo usada quando o depósito ensina um item novo. A lista virtual do terminal também agrupa candidatos por item e metadado antes de conferir a compatibilidade exata de NBT, reduzindo comparações repetidas. O crédito também atualiza o objetivo de pontuação EMC do ProjectE.
+Em cada depósito, a ponte envia apenas o saldo atualizado de EMC e, quando necessário, a nova entrada de conhecimento. Ela não retransmite toda a lista de conhecimento do ProjectE. A lista virtual do terminal também agrupa candidatos por item e metadado antes de conferir a compatibilidade exata de NBT, reduzindo comparações repetidas. O crédito também atualiza o objetivo de pontuação EMC do ProjectE.

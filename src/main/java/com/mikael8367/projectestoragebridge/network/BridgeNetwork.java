@@ -1,6 +1,7 @@
 package com.mikael8367.projectestoragebridge.network;
 
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.item.ItemStack;
 import net.minecraftforge.fml.common.network.NetworkRegistry;
 import net.minecraftforge.fml.common.network.simpleimpl.SimpleNetworkWrapper;
 import net.minecraftforge.fml.relauncher.Side;
@@ -23,9 +24,9 @@ public final class BridgeNetwork {
         registered = true;
     }
 
-    public static void syncEmc(EntityPlayerMP player, long emc) {
+    public static void syncPlayerState(EntityPlayerMP player, long emc, ItemStack learnedStack) {
         if (player != null) {
-            CHANNEL.sendTo(new EmcSyncMessage(emc), player);
+            CHANNEL.sendTo(new EmcSyncMessage(emc, learnedStack), player);
         }
     }
 }
