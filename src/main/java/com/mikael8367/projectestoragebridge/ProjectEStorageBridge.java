@@ -1,13 +1,13 @@
 package com.mikael8367.projectestoragebridge;
 
 import com.mikael8367.projectestoragebridge.block.TileGreenStorageCable;
-import com.mikael8367.projectestoragebridge.integration.NetworkTransmutationEvents;
 import net.minecraft.util.ResourceLocation;
-import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.event.FMLInitializationEvent;
 import net.minecraftforge.fml.common.event.FMLPreInitializationEvent;
+import net.minecraftforge.fml.common.event.FMLServerStartingEvent;
 import net.minecraftforge.fml.common.registry.GameRegistry;
+import com.mikael8367.projectestoragebridge.command.SafeModeDiagnosticCommand;
 import org.apache.logging.log4j.Logger;
 
 @Mod(
@@ -15,7 +15,7 @@ import org.apache.logging.log4j.Logger;
     name = ModInfo.NAME,
     version = ModInfo.VERSION,
     acceptedMinecraftVersions = ModInfo.MINECRAFT_VERSION,
-    dependencies = "required-after:projecte@[1.12.2-PE1.4.1,1.12.2-PE1.4.1];required-after:storagenetwork@[2.0.1,2.0.1]"
+    dependencies = "required-after:projecte@[1.12.2-PE1.4.1];required-after:storagenetwork@[2.0.1]"
 )
 public class ProjectEStorageBridge {
 
@@ -33,7 +33,13 @@ public class ProjectEStorageBridge {
             new ResourceLocation(ModInfo.MOD_ID, "green_storage_cable")
         );
 
-        MinecraftForge.EVENT_BUS.register(new NetworkTransmutationEvents());
+        // Fail-closed: knowledge/conversion handlers are intentionally not registered.
+        // Existing player-persisted recovery ledgers are left untouched.
+    }
+
+    @Mod.EventHandler
+    public void serverStarting(FMLServerStartingEvent event) {
+        event.registerServerCommand(new SafeModeDiagnosticCommand());
     }
 
     @Mod.EventHandler
