@@ -13,6 +13,8 @@ import net.minecraft.block.properties.PropertyBool;
 import net.minecraft.block.state.BlockStateContainer;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.creativetab.CreativeTabs;
+import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.AxisAlignedBB;
@@ -134,6 +136,20 @@ public class BlockGreenStorageCable extends Block implements ITileEntityProvider
     @Override
     public boolean isFullCube(IBlockState state) {
         return false;
+    }
+
+    /**
+     * The item stack is intentionally ignored: only a real server-side player
+     * from this placement callback may become the persistent cable owner.
+     */
+    @Override
+    public void onBlockPlacedBy(World world, BlockPos pos, IBlockState state,
+                                EntityLivingBase placer, ItemStack stack) {
+        super.onBlockPlacedBy(world, pos, state, placer, stack);
+        TileEntity tile = world.getTileEntity(pos);
+        if (tile instanceof TileGreenStorageCable) {
+            ((TileGreenStorageCable) tile).bindOwnerFromPlacement(placer, world);
+        }
     }
 
     @Override
