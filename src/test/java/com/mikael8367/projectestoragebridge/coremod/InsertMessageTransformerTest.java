@@ -122,7 +122,7 @@ public class InsertMessageTransformerTest {
             "mrriegel/storagenetwork/gui/fb/ContainerFastRequest",
             "mrriegel/storagenetwork/item/remote/ContainerRemote",
             "mrriegel/storagenetwork/gui/fb/ContainerFastRemote",
-            "mrriegel/storagenetwork/gui/ContainerInventory"
+            "mrriegel/storagenetwork/block/inventory/ContainerInventory"
         };
 
         for (String target : targets) {
