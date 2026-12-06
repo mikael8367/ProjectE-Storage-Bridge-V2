@@ -89,6 +89,14 @@ public class TileGreenStorageCable extends TileConnectable implements ITickable 
             }
 
             TileEntity neighbor = world.getTileEntity(neighborPos);
+            if (neighbor instanceof TileMaster) {
+                // The master tile is the network root and does not expose the
+                // CONNECTABLE capability. Refresh it directly when our cable is
+                // placed beside or removed beside the root block.
+                ((TileMaster) neighbor).refreshNetwork();
+                continue;
+            }
+
             if (neighbor == null || !neighbor.hasCapability(
                 StorageNetworkCapabilities.CONNECTABLE_CAPABILITY,
                 side.getOpposite()
