@@ -16,6 +16,7 @@ import net.minecraftforge.items.IItemHandler;
 
 import java.math.BigInteger;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Exposes a player's persistent ProjectE knowledge as virtual SSN stock.
@@ -111,17 +112,24 @@ public final class VirtualKnowledgeNetworkHooks {
             return physicalResult == null ? ItemStack.EMPTY : physicalResult;
         }
 
+        UUID playerId = player.getUniqueID();
+        if (!VirtualWithdrawalGuard.tryAcquire(playerId)) {
+            return physicalResult;
+        }
+
         try {
             IKnowledgeProvider provider = player.getCapability(ProjectEAPI.KNOWLEDGE_CAPABILITY, null);
-            if (provider == null || !provider.hasKnowledge(requested)) {
+            if (provider == null) {
                 return physicalResult;
             }
 
-            ItemStack template = ItemHelper.getNormalizedStack(requested.copy());
+            // ProjectE's hasKnowledge only tests item identity/metadata. Resolve from
+            // its authoritative learned list instead, so client NBT can never become
+            // the template used to price or issue a virtual item.
+            ItemStack template = VirtualTemplateMatcher.findExactMatch(requested, provider.getKnowledge());
             if (template.isEmpty()) {
                 return physicalResult;
             }
-            template.setCount(1);
 
             // SSN already extracted physical items before this hook. Only combine
             // virtual units with an exactly stackable physical variant; do not mix
@@ -238,6 +246,8 @@ public final class VirtualKnowledgeNetworkHooks {
             logWarn("Virtual SSN withdrawal amount overflowed; no item was issued.", overflow);
         } catch (RuntimeException error) {
             logWarn("Virtual SSN withdrawal failed; no virtual item was issued.", error);
+        } finally {
+            VirtualWithdrawalGuard.release(playerId);
         }
 
         return physicalResult;
