@@ -71,7 +71,7 @@ public final class InsertMessageTransformer implements IClassTransformer {
             ClassNode node = new ClassNode();
             new ClassReader(basicClass).accept(node, ClassReader.EXPAND_FRAMES);
             MethodNode target = null;
-            int player = -1, message = -1, stack = -1;
+            int player = -1, master = -1, message = -1, stack = -1;
             int getStacks = 0, requests = 0, appendHooks = 0, resolveHooks = 0;
 
             for (Object obj : node.methods) {
@@ -98,6 +98,8 @@ public final class InsertMessageTransformer implements IClassTransformer {
                     for (Object localObj : method.localVariables) {
                         LocalVariableNode local = (LocalVariableNode) localObj;
                         if ("Lnet/minecraft/entity/player/EntityPlayerMP;".equals(local.desc)) player = local.index;
+                        if ("Lmrriegel/storagenetwork/block/master/TileMaster;".equals(local.desc)
+                            && "tileMaster".equals(local.name)) master = local.index;
                         if ("Lmrriegel/storagenetwork/network/RequestMessage;".equals(local.desc)) message = local.index;
                         if ("Lnet/minecraft/item/ItemStack;".equals(local.desc) && "stack".equals(local.name)) stack = local.index;
                     }
@@ -110,9 +112,9 @@ public final class InsertMessageTransformer implements IClassTransformer {
             }
             if (appendHooks == 1 && resolveHooks == 1) return basicClass;
             if (appendHooks != 0 || resolveHooks != 0 || getStacks != 1 || requests != 2
-                || player < 0 || message < 0 || stack < 0) {
+                || player < 0 || master < 0 || message < 0 || stack < 0) {
                 log("SSN RequestMessage bytecode mismatch (getStacks=" + getStacks + ", request="
-                    + requests + ", player=" + player + ", message=" + message + ", stack=" + stack + ").");
+                    + requests + ", player=" + player + ", master=" + master + ", message=" + message + ", stack=" + stack + ").");
                 return basicClass;
             }
 
@@ -126,9 +128,11 @@ public final class InsertMessageTransformer implements IClassTransformer {
                         && "()Ljava/util/List;".equals(call.desc)) {
                         InsnList hook = new InsnList();
                         hook.add(new VarInsnNode(Opcodes.ALOAD, player));
+                        hook.add(new VarInsnNode(Opcodes.ALOAD, master));
                         hook.add(new MethodInsnNode(Opcodes.INVOKESTATIC, VIRTUAL_HOOK_OWNER,
                             "appendKnownStacks",
-                            "(Ljava/util/List;Lnet/minecraft/entity/player/EntityPlayerMP;)Ljava/util/List;", false));
+                            "(Ljava/util/List;Lnet/minecraft/entity/player/EntityPlayerMP;"
+                                + "Lmrriegel/storagenetwork/block/master/TileMaster;)Ljava/util/List;", false));
                         target.instructions.insert(call, hook);
                         appended++;
                     }
@@ -149,6 +153,7 @@ public final class InsertMessageTransformer implements IClassTransformer {
             InsnList resolve = new InsnList();
             resolve.add(new VarInsnNode(Opcodes.ALOAD, stack));
             resolve.add(new VarInsnNode(Opcodes.ALOAD, player));
+            resolve.add(new VarInsnNode(Opcodes.ALOAD, master));
             resolve.add(new VarInsnNode(Opcodes.ALOAD, message));
             resolve.add(new FieldInsnNode(Opcodes.GETFIELD, node.name, "stack", "Lnet/minecraft/item/ItemStack;"));
             resolve.add(new VarInsnNode(Opcodes.ALOAD, message));
@@ -159,7 +164,9 @@ public final class InsertMessageTransformer implements IClassTransformer {
             resolve.add(new FieldInsnNode(Opcodes.GETFIELD, node.name, "shift", "Z"));
             resolve.add(new MethodInsnNode(Opcodes.INVOKESTATIC, VIRTUAL_HOOK_OWNER,
                 "resolveVirtualRequest",
-                "(Lnet/minecraft/item/ItemStack;Lnet/minecraft/entity/player/EntityPlayerMP;Lnet/minecraft/item/ItemStack;IZZ)Lnet/minecraft/item/ItemStack;",
+                "(Lnet/minecraft/item/ItemStack;Lnet/minecraft/entity/player/EntityPlayerMP;"
+                    + "Lmrriegel/storagenetwork/block/master/TileMaster;Lnet/minecraft/item/ItemStack;IZZ)"
+                    + "Lnet/minecraft/item/ItemStack;",
                 false));
             resolve.add(new VarInsnNode(Opcodes.ASTORE, stack));
             target.instructions.insert(finalStackStore, resolve);
