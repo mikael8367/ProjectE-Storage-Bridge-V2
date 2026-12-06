@@ -196,30 +196,20 @@ public final class VirtualKnowledgeNetworkHooks {
             }
 
             if (!VirtualDebitVerification.isExactDebit(totalEmcBefore, totalEmcAfter, totalCost)) {
-                long removed = VirtualDebitVerification.refundableDebit(totalEmcBefore, totalEmcAfter);
-                if (removed > 0L) {
-                    try {
-                        transmutation.addEmc(removed);
-                        BigInteger totalEmcRefunded = getRawAvailableEmc(provider);
-                        if (!totalEmcBefore.equals(totalEmcRefunded)) {
-                            logWarn("EMC refund did not restore the observed aggregate balance: player="
-                                + player.getName() + ", before=" + totalEmcBefore + ", after refund="
-                                + totalEmcRefunded + ". Manual inspection is required.");
-                        }
-                    } catch (RuntimeException refundError) {
-                        logWarn("EMC refund outcome is uncertain; inspect player=" + player.getName()
-                            + ", EMC before=" + totalEmcBefore + ", observed after debit="
-                            + totalEmcAfter + ", attempted refund=" + removed + ".", refundError);
-                    }
-                    try {
-                        provider.sync(player);
-                    } catch (RuntimeException syncError) {
-                        logWarn("Could not sync the ProjectE balance after an attempted EMC refund.", syncError);
-                    }
-                }
-                logWarn("Virtual SSN withdrawal was cancelled because the ProjectE EMC delta was not exact.");
+                // A net balance change does not prove which operation caused it.
+                // Refunding it could duplicate EMC or fail partway through.
+                logWarn("Uncertain virtual withdrawal: unexpected EMC delta; player="
+                    + player.getName() + ", item=" + template + ", virtualCount=" + amount
+                    + ", expectedCost=" + totalCost + ", EMC before=" + totalEmcBefore
+                    + ", EMC after=" + totalEmcAfter
+                    + ". No automatic refund or virtual item was issued; inspect before retrying.");
                 if (debitError != null) {
                     logWarn("The same virtual withdrawal's EMC debit call also failed.", debitError);
+                }
+                try {
+                    provider.sync(player);
+                } catch (RuntimeException syncError) {
+                    logWarn("Could not sync the ProjectE balance after an uncertain EMC debit.", syncError);
                 }
                 return physicalResult;
             }
