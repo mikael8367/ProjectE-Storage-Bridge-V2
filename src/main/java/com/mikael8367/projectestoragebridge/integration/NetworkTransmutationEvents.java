@@ -351,20 +351,47 @@ public class NetworkTransmutationEvents {
         EntityPlayer player = event.player;
         TransmutationSession session = sessions.get(player.getUniqueID());
         if (session == null) {
-            IKnowledgeProvider provider = player.getCapability(ProjectEAPI.KNOWLEDGE_CAPABILITY, null);
-            if (provider != null && !provider.hasFullKnowledge() && hasPersistedTemporaryKnowledge(player)) {
-                UUID playerId = player.getUniqueID();
-                long now = player.world.getTotalWorldTime();
-                Long retryAt = cleanupRetryAt.get(playerId);
-                if (retryAt == null || now >= retryAt) {
-                    cleanupRetryAt.put(playerId, now + CLEANUP_RETRY_INTERVAL_TICKS);
+            UUID playerId = player.getUniqueID();
+            final boolean hasLedger;
+            try {
+                hasLedger = hasPersistedTemporaryKnowledge(player);
+            } catch (RuntimeException ledgerError) {
+                ProjectEStorageBridge.LOGGER.error(
+                    "Could not read the temporary knowledge recovery ledger for {}.",
+                    playerId, ledgerError
+                );
+                scheduleCleanupRetry(playerId, player.world.getTotalWorldTime());
+                return;
+            }
+
+            if (!hasLedger) {
+                cleanupRetryAt.remove(playerId);
+                return;
+            }
+
+            long now = player.world.getTotalWorldTime();
+            Long retryAt = cleanupRetryAt.get(playerId);
+            if (retryAt == null || now >= retryAt) {
+                scheduleCleanupRetry(playerId, now);
+                try {
+                    IKnowledgeProvider provider =
+                        player.getCapability(ProjectEAPI.KNOWLEDGE_CAPABILITY, null);
+                    if (provider == null || provider.hasFullKnowledge()) {
+                        // Keep the ledger and retry later. Full-knowledge mode prevents
+                        // ProjectE from removing individual entries.
+                        return;
+                    }
+
                     removePersistedTemporaryKnowledge(player, true);
                     if (!hasPersistedTemporaryKnowledge(player)) {
                         cleanupRetryAt.remove(playerId);
                     }
+                } catch (RuntimeException cleanupError) {
+                    ProjectEStorageBridge.LOGGER.error(
+                        "Temporary knowledge cleanup failed for {}; the ledger will be retried.",
+                        playerId, cleanupError
+                    );
                 }
-            } else {
-                cleanupRetryAt.remove(player.getUniqueID());
             }
             return;
         }
@@ -446,6 +473,10 @@ public class NetworkTransmutationEvents {
     public void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         cleanupRetryAt.remove(event.player.getUniqueID());
         removePersistedTemporaryKnowledge(event.player, true);
+    }
+
+    private void scheduleCleanupRetry(UUID playerId, long now) {
+        cleanupRetryAt.put(playerId, now + CLEANUP_RETRY_INTERVAL_TICKS);
     }
 
     private void finishSession(EntityPlayer player, TransmutationSession session, boolean sync) {
