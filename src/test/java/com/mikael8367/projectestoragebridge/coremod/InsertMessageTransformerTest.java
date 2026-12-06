@@ -67,6 +67,22 @@ public class InsertMessageTransformerTest {
     }
 
     @Test
+    public void requestMessageVirtualHooksAreIdempotent() throws Exception {
+        byte[] original = readDependencyClass(REQUEST_TARGET + ".class");
+        InsertMessageTransformer transformer = new InsertMessageTransformer();
+
+        byte[] transformed = transformer.transform(
+            REQUEST_TARGET.replace('/', '.'), REQUEST_TARGET.replace('/', '.'), original
+        );
+        assertNotSame(original, transformed);
+
+        byte[] transformedAgain = transformer.transform(
+            REQUEST_TARGET.replace('/', '.'), REQUEST_TARGET.replace('/', '.'), transformed
+        );
+        assertSame(transformed, transformedAgain);
+    }
+
+    @Test
     public void transformsBothLeftAndRightClickInsertionPaths() {
         byte[] original = createCursorInsertClass(2);
         byte[] transformed = new InsertMessageTransformer().transform(
