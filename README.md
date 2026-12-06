@@ -40,7 +40,7 @@ Os itens virtuais não são armazenados em baús nem em inventários do SSN. Ele
 
 **Desativado no build atual.** A conversão manual em EMC permanece desativada. As inserções por cursor e shift-click seguem diretamente o caminho nativo da Simple Storage Network, sem o wrapper da integração. A recusa ou aceitação parcial depende do comportamento da rede e dos armazenamentos conectados.
 
-A conversão só deve ser habilitada após existir e ser validado um protocolo transacional contra duplicação e perda. A retirada virtual delega a entrega à SSN uma única vez; falhas após o débito de EMC, inclusive interrupções ou falhas na entrega por outros mods, ainda não têm recuperação transacional garantida. Faça backup antes de testar em jogo e confira os inventários e EMC se ocorrer uma falha.
+A conversão só deve ser habilitada após existir e ser validado um protocolo transacional contra duplicação e perda. Se o saldo após uma tentativa de retirada for incerto ou diferente do esperado, o mod não entrega o complemento virtual nem faz estorno automático: confira o log e o saldo antes de repetir. Isso evita um estorno especulativo, mas pode deixar EMC pendente de recuperação manual. A retirada virtual delega a entrega à SSN uma única vez; falhas após o débito de EMC, inclusive interrupções ou falhas na entrega por outros mods, ainda não têm recuperação transacional garantida. Faça backup antes de testar em jogo e confira os inventários e EMC se ocorrer uma falha.
 
 ### Mesa de Transmutação
 
