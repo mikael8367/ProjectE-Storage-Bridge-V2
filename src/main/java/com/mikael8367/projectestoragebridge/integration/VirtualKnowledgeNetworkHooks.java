@@ -3,6 +3,7 @@ package com.mikael8367.projectestoragebridge.integration;
 import com.mikael8367.projectestoragebridge.ProjectEStorageBridge;
 import moze_intel.projecte.api.ProjectEAPI;
 import moze_intel.projecte.api.capabilities.IKnowledgeProvider;
+import moze_intel.projecte.api.item.IItemEmc;
 import moze_intel.projecte.gameObjs.container.inventory.TransmutationInventory;
 import moze_intel.projecte.utils.EMCHelper;
 import moze_intel.projecte.utils.ItemHelper;
@@ -10,6 +11,9 @@ import mrriegel.storagenetwork.block.master.TileMaster;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.items.ItemHandlerHelper;
+import net.minecraftforge.items.IItemHandler;
+
+import java.math.BigInteger;
 
 import java.util.List;
 
@@ -120,6 +124,7 @@ public final class VirtualKnowledgeNetworkHooks {
 
             TransmutationInventory transmutation = new TransmutationInventory(player);
             long availableBefore = transmutation.getAvailableEMC();
+            BigInteger totalEmcBefore = getRawAvailableEmc(provider);
             if (availableBefore < unitEmc) {
                 return physicalResult;
             }
@@ -139,8 +144,8 @@ public final class VirtualKnowledgeNetworkHooks {
 
             // removeEmc handles ProjectE's provider EMC and Klein Star input slots.
             transmutation.removeEmc(totalCost);
-            long availableAfter = transmutation.getAvailableEMC();
-            if (availableAfter != availableBefore - totalCost) {
+            BigInteger totalEmcAfter = getRawAvailableEmc(provider);
+            if (!totalEmcAfter.equals(totalEmcBefore.subtract(BigInteger.valueOf(totalCost)))) {
                 // A concurrent/third-party balance mutation makes the debit ambiguous.
                 // Do not issue an item when the exact EMC charge cannot be confirmed.
                 logWarn("Virtual SSN withdrawal was cancelled because the ProjectE EMC delta was not exact.");
