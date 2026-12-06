@@ -29,6 +29,7 @@ import net.minecraftforge.fml.relauncher.Side;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -40,8 +41,127 @@ public class NetworkTransmutationEvents {
     private static final int PENDING_OPEN_TIMEOUT_TICKS = 5;
     private static final int CLEANUP_RETRY_INTERVAL_TICKS = 100;
 
+    private static NetworkTransmutationEvents activeInstance;
+
     private final Map<UUID, TransmutationSession> sessions = new HashMap<>();
     private final Map<UUID, Long> cleanupRetryAt = new HashMap<>();
+
+    public NetworkTransmutationEvents() {
+        activeInstance = this;
+    }
+
+    /**
+     * Transfers a temporary entry out of the open-table cleanup ledger after a
+     * successful manual SSN-to-EMC conversion.
+     *
+     * @return 1 when a temporary entry was promoted, 0 when none existed,
+     *         or -1 if the ownership ledger could not be updated.
+     */
+    public static int promoteTemporaryKnowledge(EntityPlayer player, ItemStack stack) {
+        if (activeInstance == null) {
+            return 0;
+        }
+        try {
+            return activeInstance.promoteTemporaryKnowledgeInternal(player, stack);
+        } catch (RuntimeException error) {
+            ProjectEStorageBridge.LOGGER.error(
+                "Could not promote temporary ProjectE knowledge for player {}.",
+                player == null ? "unknown" : player.getUniqueID(), error
+            );
+            return -1;
+        }
+    }
+
+    /** Restores temporary ownership when a conversion fails after promotion. */
+    public static void restoreTemporaryKnowledge(EntityPlayer player, ItemStack stack) {
+        if (activeInstance == null || player == null || stack == null || stack.isEmpty()) {
+            return;
+        }
+        try {
+            activeInstance.restoreTemporaryKnowledgeInternal(player, stack);
+        } catch (RuntimeException error) {
+            ProjectEStorageBridge.LOGGER.error(
+                "Could not restore temporary ProjectE knowledge ownership for player {}.",
+                player.getUniqueID(), error
+            );
+        }
+    }
+
+    private int promoteTemporaryKnowledgeInternal(EntityPlayer player, ItemStack stack) {
+        if (player == null || stack == null || stack.isEmpty()) {
+            return 0;
+        }
+
+        TransmutationSession session = sessions.get(player.getUniqueID());
+        if (session != null) {
+            boolean removed = removeEquivalentKnowledge(session.addedKnowledge, stack);
+            if (removed) {
+                savePersistedTemporaryKnowledge(player, session.addedKnowledge);
+                return 1;
+            }
+            return 0;
+        }
+
+        List<ItemStack> persistedStacks = readPersistedTemporaryKnowledge(player);
+        boolean removed = removeEquivalentKnowledge(persistedStacks, stack);
+        if (removed) {
+            savePersistedTemporaryKnowledge(player, persistedStacks);
+            return 1;
+        }
+        return 0;
+    }
+
+    private void restoreTemporaryKnowledgeInternal(EntityPlayer player, ItemStack stack) {
+        TransmutationSession session = sessions.get(player.getUniqueID());
+        if (session != null) {
+            if (!containsEquivalentKnowledge(session.addedKnowledge, stack)) {
+                session.addedKnowledge.add(stack.copy());
+            }
+            savePersistedTemporaryKnowledge(player, session.addedKnowledge);
+            return;
+        }
+
+        List<ItemStack> persistedStacks = readPersistedTemporaryKnowledge(player);
+        if (!containsEquivalentKnowledge(persistedStacks, stack)) {
+            persistedStacks.add(stack.copy());
+        }
+        savePersistedTemporaryKnowledge(player, persistedStacks);
+    }
+
+    private static boolean removeEquivalentKnowledge(List<ItemStack> stacks, ItemStack candidate) {
+        boolean removed = false;
+        Iterator<ItemStack> iterator = stacks.iterator();
+        while (iterator.hasNext()) {
+            if (ItemHelper.basicAreStacksEqual(iterator.next(), candidate)) {
+                iterator.remove();
+                removed = true;
+            }
+        }
+        return removed;
+    }
+
+    private static List<ItemStack> readPersistedTemporaryKnowledge(EntityPlayer player) {
+        List<ItemStack> stacks = new ArrayList<>();
+        NBTTagCompound root = player.getEntityData();
+        if (!root.hasKey(EntityPlayer.PERSISTED_NBT_TAG)) {
+            return stacks;
+        }
+
+        NBTTagCompound persisted = root.getCompoundTag(EntityPlayer.PERSISTED_NBT_TAG);
+        if (!persisted.hasKey(PERSISTED_KEY)) {
+            return stacks;
+        }
+
+        NBTTagList list = persisted.getCompoundTag(PERSISTED_KEY)
+            .getTagList(PERSISTED_ITEMS_KEY, net.minecraftforge.common.util.Constants.NBT.TAG_COMPOUND);
+        for (int index = 0; index < list.tagCount(); index++) {
+            ItemStack stored = new ItemStack(list.getCompoundTagAt(index));
+            if (!stored.isEmpty()) {
+                stacks.add(stored);
+            }
+        }
+        return stacks;
+    }
 
     @SubscribeEvent
     public void onTransmutationTableRightClick(PlayerInteractEvent.RightClickBlock event) {
