@@ -2,6 +2,7 @@ package com.mikael8367.projectestoragebridge;
 
 import com.mikael8367.projectestoragebridge.block.TileGreenStorageCable;
 import com.mikael8367.projectestoragebridge.integration.NetworkTransmutationEvents;
+import com.mikael8367.projectestoragebridge.network.BridgeNetwork;
 import com.mikael8367.projectestoragebridge.registry.ModBlocks;
 import moze_intel.projecte.api.ProjectEAPI;
 import net.minecraft.init.Items;
@@ -37,6 +38,7 @@ public class ProjectEStorageBridge {
     @Mod.EventHandler
     public void preInit(FMLPreInitializationEvent event) {
         LOGGER = event.getModLog();
+        BridgeNetwork.register();
 
         GameRegistry.registerTileEntity(
             TileGreenStorageCable.class,

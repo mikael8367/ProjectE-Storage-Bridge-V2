@@ -2,6 +2,8 @@ package com.mikael8367.projectestoragebridge.integration;
 
 import com.mikael8367.projectestoragebridge.ProjectEStorageBridge;
 import com.mikael8367.projectestoragebridge.block.TileGreenStorageCable;
+import com.mikael8367.projectestoragebridge.integration.ManualConversionGuard;
+import com.mikael8367.projectestoragebridge.network.BridgeNetwork;
 import moze_intel.projecte.api.ProjectEAPI;
 import moze_intel.projecte.api.capabilities.IKnowledgeProvider;
 import moze_intel.projecte.api.proxy.IEMCProxy;
@@ -10,11 +12,13 @@ import net.minecraft.entity.player.EntityPlayer;
 import mrriegel.storagenetwork.data.ItemStackMatcher;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
+import java.util.UUID;
 
 public final class ManualNetworkEmcHooks {
 
     // Enabled only for explicit player cursor/shift-click deposits into bridge-cable SSN networks.
     static final boolean CONVERSION_HOOKS_ENABLED = true;
+    private static final ManualConversionGuard CONVERSION_GUARD = new ManualConversionGuard();
 
     private ManualNetworkEmcHooks() {
     }
@@ -117,7 +121,17 @@ public final class ManualNetworkEmcHooks {
 
         // A bridge-cable deposit is a conversion transaction, not a physical
         // storage insertion. It must work even when every SSN inventory is full.
-        return convertDirectlyToEmc(player, provider, template, unitSellValue, submittedCount);
+        UUID playerId = player.getUniqueID();
+        if (!CONVERSION_GUARD.tryAcquire(playerId)) {
+            logWarn("Rejected a re-entrant SSN-to-EMC conversion for player " + player.getName()
+                + "; the submitted item stack was retained.");
+            return submittedCount;
+        }
+        try {
+            return convertDirectlyToEmc(player, provider, template, unitSellValue, submittedCount);
+        } finally {
+            CONVERSION_GUARD.release(playerId);
+        }
     }
 
     private static boolean canConvertDirectly(TileMaster master, ItemStack template) {
@@ -260,7 +274,15 @@ public final class ManualNetworkEmcHooks {
         }
 
         try {
-            provider.sync(player);
+            if (learnedHere || !knowledgeWasPresent) {
+                // The client needs the complete knowledge snapshot only when this
+                // transaction introduced a new ProjectE entry.
+                provider.sync(player);
+            } else {
+                // Existing knowledge is already present client-side. Send only the
+                // updated EMC value instead of serializing every learned ItemStack.
+                BridgeNetwork.syncEmc(player, emcAfter);
+            }
         } catch (RuntimeException syncError) {
             logError("EMC was credited on the server, but ProjectE could not sync the player's client balance.",
                 syncError);

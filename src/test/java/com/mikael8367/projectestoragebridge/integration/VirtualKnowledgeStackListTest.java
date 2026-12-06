@@ -1,10 +1,27 @@
 package com.mikael8367.projectestoragebridge.integration;
 
+import net.minecraft.init.Bootstrap;
+import net.minecraft.init.Items;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import org.junit.BeforeClass;
 import org.junit.Test;
 
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotSame;
 
 public class VirtualKnowledgeStackListTest {
+
+    @BeforeClass
+    public static void bootstrapMinecraft() {
+        if (!Bootstrap.isRegistered()) {
+            Bootstrap.register();
+        }
+    }
 
     @Test
     public void affordableCountUsesAvailableEmcAndRejectsInvalidValues() {
@@ -59,5 +76,54 @@ public class VirtualKnowledgeStackListTest {
     @Test(expected = IllegalArgumentException.class)
     public void negativeItemCountsAreRejected() {
         VirtualKnowledgeStackMath.saturatedAdd(-1, 1);
+    }
+
+    @Test
+    public void builderMergesVirtualStockIntoACopyOfPhysicalStock() {
+        ItemStack physical = new ItemStack(Items.DIAMOND, 4);
+        VirtualKnowledgeStackList.Builder builder =
+            VirtualKnowledgeStackList.builder(Collections.singletonList(physical));
+
+        builder.append(new ItemStack(Items.DIAMOND, 1), 60);
+
+        List<ItemStack> result = builder.getStacks();
+        assertEquals(1, result.size());
+        assertEquals(64, result.get(0).getCount());
+        assertEquals("The SSN-owned source stack must not be mutated", 4, physical.getCount());
+        assertNotSame(physical, result.get(0));
+    }
+
+    @Test
+    public void builderKeepsDifferentNbtVariantsSeparate() {
+        ItemStack first = new ItemStack(Items.DIAMOND, 3);
+        NBTTagCompound firstTag = new NBTTagCompound();
+        firstTag.setString("variant", "first");
+        first.setTagCompound(firstTag);
+
+        ItemStack second = new ItemStack(Items.DIAMOND, 1);
+        NBTTagCompound secondTag = new NBTTagCompound();
+        secondTag.setString("variant", "second");
+        second.setTagCompound(secondTag);
+
+        VirtualKnowledgeStackList.Builder builder =
+            VirtualKnowledgeStackList.builder(Arrays.asList(first));
+        builder.append(second, 5);
+
+        List<ItemStack> result = builder.getStacks();
+        assertEquals(2, result.size());
+        assertEquals(3, result.get(0).getCount());
+        assertEquals(5, result.get(1).getCount());
+    }
+
+    @Test
+    public void builderMergesRepeatedVirtualEntriesInTheSameBucket() {
+        VirtualKnowledgeStackList.Builder builder =
+            VirtualKnowledgeStackList.builder(Collections.<ItemStack>emptyList());
+
+        builder.append(new ItemStack(Items.DIAMOND, 1), 2);
+        builder.append(new ItemStack(Items.DIAMOND, 1), 3);
+
+        assertEquals(1, builder.getStacks().size());
+        assertEquals(5, builder.getStacks().get(0).getCount());
     }
 }

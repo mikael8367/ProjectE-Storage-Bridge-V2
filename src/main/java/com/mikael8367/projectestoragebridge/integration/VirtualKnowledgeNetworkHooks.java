@@ -52,7 +52,8 @@ public final class VirtualKnowledgeNetworkHooks {
         }
 
         try {
-            List<ItemStack> resultStacks = VirtualKnowledgeStackList.snapshot(networkStacks);
+            VirtualKnowledgeStackList.Builder stackBuilder = VirtualKnowledgeStackList.builder(networkStacks);
+            List<ItemStack> resultStacks = stackBuilder.getStacks();
 
             IKnowledgeProvider provider = player.getCapability(ProjectEAPI.KNOWLEDGE_CAPABILITY, null);
             if (provider == null) {
@@ -86,7 +87,7 @@ public final class VirtualKnowledgeNetworkHooks {
                     continue;
                 }
 
-                VirtualKnowledgeStackList.append(resultStacks, virtualStack, virtualCount);
+                stackBuilder.append(virtualStack, virtualCount);
             }
             return resultStacks;
         } catch (RuntimeException error) {
