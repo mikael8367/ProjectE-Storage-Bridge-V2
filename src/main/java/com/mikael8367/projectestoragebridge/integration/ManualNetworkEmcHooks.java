@@ -7,11 +7,13 @@ import com.mikael8367.projectestoragebridge.network.BridgeNetwork;
 import moze_intel.projecte.api.ProjectEAPI;
 import moze_intel.projecte.api.capabilities.IKnowledgeProvider;
 import moze_intel.projecte.api.proxy.IEMCProxy;
+import moze_intel.projecte.utils.PlayerHelper;
 import mrriegel.storagenetwork.block.master.TileMaster;
 import net.minecraft.entity.player.EntityPlayer;
 import mrriegel.storagenetwork.data.ItemStackMatcher;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
+import net.minecraft.util.math.MathHelper;
 import java.util.UUID;
 
 public final class ManualNetworkEmcHooks {
@@ -271,6 +273,14 @@ public final class ManualNetworkEmcHooks {
             logError("ProjectE rejected EMC and knowledge ownership could not be recovered; "
                 + "consuming the item to avoid free knowledge.", null);
             return 0;
+        }
+
+        try {
+            PlayerHelper.updateScore(
+                player, PlayerHelper.SCOREBOARD_EMC, MathHelper.floor(emcAfter)
+            );
+        } catch (RuntimeException scoreError) {
+            logWarn("ProjectE EMC was credited, but its scoreboard value could not be updated.", scoreError);
         }
 
         try {

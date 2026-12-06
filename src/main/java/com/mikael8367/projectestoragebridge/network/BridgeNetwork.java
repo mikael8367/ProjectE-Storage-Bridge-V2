@@ -9,7 +9,7 @@ import net.minecraftforge.fml.relauncher.Side;
 public final class BridgeNetwork {
 
     private static final SimpleNetworkWrapper CHANNEL =
-        NetworkRegistry.INSTANCE.newSimpleChannel("psb");
+        NetworkRegistry.INSTANCE.newSimpleChannel("projecte_bridge");
     private static boolean registered;
 
     private BridgeNetwork() {
