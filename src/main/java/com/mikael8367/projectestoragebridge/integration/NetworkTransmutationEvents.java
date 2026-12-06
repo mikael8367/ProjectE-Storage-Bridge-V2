@@ -400,6 +400,24 @@ public class NetworkTransmutationEvents {
     }
 
     @SubscribeEvent
+    public void onPlayerClone(PlayerEvent.Clone event) {
+        EntityPlayer player = event.getEntityPlayer();
+        UUID playerId = player.getUniqueID();
+        cleanupRetryAt.remove(playerId);
+
+        TransmutationSession session = sessions.remove(playerId);
+        if (session != null) {
+            // The new player may inherit ProjectE's capability but not this handler's
+            // in-memory session. Recreate the recovery ledger on the replacement entity
+            // before attempting cleanup, so an unavailable capability cannot lose ownership.
+            savePersistedTemporaryKnowledge(player, session.addedKnowledge);
+            removeTemporaryKnowledge(player, session.addedKnowledge, true);
+        } else {
+            removePersistedTemporaryKnowledge(player, true);
+        }
+    }
+
+    @SubscribeEvent
     public void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         cleanupRetryAt.remove(event.player.getUniqueID());
         removePersistedTemporaryKnowledge(event.player, true);
