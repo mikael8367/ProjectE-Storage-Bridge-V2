@@ -199,7 +199,10 @@ public final class ManualNetworkEmcHooks {
                 "SSN's reported insertion count did not match the physical stock change; "
                     + "conversion was cancelled."
             );
-            reconcileStoredCount(master, player, matcher, template, expectedStockAfterInsert);
+            // The normal SSN insert succeeded, but the aggregate stock changed while
+            // callbacks ran. Do not refill by aggregate count: that could duplicate
+            // items another network user already extracted. Keep the accepted items
+            // as ordinary physical SSN stock and cancel EMC conversion.
             return remaining;
         }
 
@@ -248,16 +251,16 @@ public final class ManualNetworkEmcHooks {
         try {
             stockAfterExtraction = getExactStoredCount(master, matcher);
         } catch (RuntimeException error) {
-            logError("Could not verify SSN stock after extraction; restoring the inserted amount.", error);
-            reconcileStoredCount(master, player, matcher, template, expectedStockAfterInsert);
+            logError("Could not verify SSN stock after extraction; restoring the exact extracted stack.", error);
+            restoreUnexpectedExtraction(master, player, extracted);
             return remaining;
         }
 
         if (stockAfterExtraction != stockBefore) {
             logWarn(
-                "SSN did not remove exactly the newly inserted stack; EMC conversion was cancelled."
+                "SSN stock changed unexpectedly after extraction; restoring only the exact stack returned by SSN."
             );
-            reconcileStoredCount(master, player, matcher, template, expectedStockAfterInsert);
+            restoreUnexpectedExtraction(master, player, extracted);
             return remaining;
         }
 
@@ -269,7 +272,7 @@ public final class ManualNetworkEmcHooks {
                 learnedHere = provider.addKnowledge(template.copy());
                 if (!learnedHere && !provider.hasKnowledge(template)) {
                     logWarn("ProjectE refused to learn the deposited item; restoring the SSN stock.");
-                    reconcileStoredCount(master, player, matcher, template, expectedStockAfterInsert);
+                    restoreUnexpectedExtraction(master, player, extracted);
                     return remaining;
                 }
             }
@@ -284,7 +287,7 @@ public final class ManualNetworkEmcHooks {
                 knowledgeError
             );
             if (knowledgeWasRolledBack) {
-                reconcileStoredCount(master, player, matcher, template, expectedStockAfterInsert);
+                restoreUnexpectedExtraction(master, player, extracted);
             }
             return remaining;
         }
@@ -302,7 +305,7 @@ public final class ManualNetworkEmcHooks {
                 null
             );
             if (knowledgeWasRolledBack) {
-                reconcileStoredCount(master, player, matcher, template, expectedStockAfterInsert);
+                restoreUnexpectedExtraction(master, player, extracted);
             }
             return remaining;
         }
@@ -316,15 +319,14 @@ public final class ManualNetworkEmcHooks {
             emcAfter = EmcCreditMath.calculateAfter(balanceAtCredit, unitSellValue, inserted);
         } catch (RuntimeException error) {
             boolean knowledgeWasRolledBack = !learnedHere || rollbackKnowledge(provider, template);
-            if (promotionState > 0) {
-                NetworkTransmutationEvents.restoreTemporaryKnowledge(player, template);
-            }
-            if (knowledgeWasRolledBack) {
-                reconcileStoredCount(master, player, matcher, template, expectedStockAfterInsert);
+            boolean temporaryOwnershipRestored = promotionState <= 0
+                || NetworkTransmutationEvents.restoreTemporaryKnowledge(player, template);
+            if (knowledgeWasRolledBack || (promotionState > 0 && temporaryOwnershipRestored)) {
+                restoreUnexpectedExtraction(master, player, extracted);
             } else {
                 logError(
-                    "The newly learned entry could not be removed after EMC calculation failed; "
-                        + "the item remains consumed to avoid free permanent knowledge.",
+                    "The new knowledge could not be rolled back and its temporary cleanup ownership "
+                        + "could not be restored; the extracted item remains consumed to avoid free knowledge.",
                     error
                 );
             }
@@ -393,15 +395,14 @@ public final class ManualNetworkEmcHooks {
 
         if (!credited) {
             boolean knowledgeWasRolledBack = !learnedHere || rollbackKnowledge(provider, template);
-            if (promotionState > 0) {
-                NetworkTransmutationEvents.restoreTemporaryKnowledge(player, template);
-            }
-            if (knowledgeWasRolledBack) {
-                reconcileStoredCount(master, player, matcher, template, expectedStockAfterInsert);
+            boolean temporaryOwnershipRestored = promotionState <= 0
+                || NetworkTransmutationEvents.restoreTemporaryKnowledge(player, template);
+            if (knowledgeWasRolledBack || (promotionState > 0 && temporaryOwnershipRestored)) {
+                restoreUnexpectedExtraction(master, player, extracted);
             } else {
                 logError(
-                    "ProjectE rejected the EMC credit and its new knowledge could not be removed; "
-                        + "the item remains consumed to avoid free permanent knowledge.",
+                    "ProjectE rejected the EMC credit, and knowledge rollback plus temporary ownership "
+                        + "recovery both failed; the item remains consumed to avoid free knowledge.",
                     null
                 );
             }
@@ -563,6 +564,18 @@ public final class ManualNetworkEmcHooks {
     private static void restoreUnexpectedExtraction(TileMaster master, EntityPlayerMP player,
                                                       ItemStack extracted) {
         try {
+            // Preflight the exact stack before attempting compensation. If SSN says
+            // it cannot accept any part, return the known extracted stack to its owner.
+            int simulatedLeftover = master.insertStack(extracted.copy(), true);
+            if (!isValidRemainder(simulatedLeftover, extracted.getCount())) {
+                logError("SSN returned an invalid simulated remainder while restoring an extracted stack.", null);
+                return;
+            }
+            if (simulatedLeftover == extracted.getCount()) {
+                returnToPlayer(player, extracted.copy());
+                return;
+            }
+
             int leftover = master.insertStack(extracted.copy(), false);
             if (leftover < 0 || leftover > extracted.getCount()) {
                 logError("SSN returned an invalid remainder while restoring an unexpected extracted stack.", null);
@@ -583,7 +596,7 @@ public final class ManualNetworkEmcHooks {
         }
     }
 
-    private static boolean isExactExtraction(ItemStack extracted, ItemStack template, int amount) {
+    static boolean isExactExtraction(ItemStack extracted, ItemStack template, int amount) {
         return extracted != null
             && !extracted.isEmpty()
             && extracted.getCount() == amount

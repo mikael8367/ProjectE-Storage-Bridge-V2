@@ -73,17 +73,25 @@ public class NetworkTransmutationEvents {
     }
 
     /** Restores temporary ownership when a conversion fails after promotion. */
-    public static void restoreTemporaryKnowledge(EntityPlayer player, ItemStack stack) {
-        if (activeInstance == null || player == null || stack == null || stack.isEmpty()) {
-            return;
+    public static boolean restoreTemporaryKnowledge(EntityPlayer player, ItemStack stack) {
+        if (player == null || stack == null || stack.isEmpty()) {
+            return false;
+        }
+        if (activeInstance == null) {
+            return false;
         }
         try {
-            activeInstance.restoreTemporaryKnowledgeInternal(player, stack);
+            return activeInstance.restoreTemporaryKnowledgeInternal(player, stack);
         } catch (RuntimeException error) {
-            ProjectEStorageBridge.LOGGER.error(
-                "Could not restore temporary ProjectE knowledge ownership for player {}.",
-                player.getUniqueID(), error
-            );
+            if (ProjectEStorageBridge.LOGGER != null) {
+                ProjectEStorageBridge.LOGGER.error(
+                    "Could not restore temporary ProjectE knowledge ownership for player {}.",
+                    player.getUniqueID(), error
+                );
+            } else {
+                System.err.println("[ProjectE Storage Bridge] Could not restore temporary knowledge ownership: " + error);
+            }
+            return false;
         }
     }
 
@@ -121,14 +129,14 @@ public class NetworkTransmutationEvents {
         return 0;
     }
 
-    private void restoreTemporaryKnowledgeInternal(EntityPlayer player, ItemStack stack) {
+    private boolean restoreTemporaryKnowledgeInternal(EntityPlayer player, ItemStack stack) {
         TransmutationSession session = sessions.get(player.getUniqueID());
         if (session != null) {
             if (!containsEquivalentKnowledge(session.addedKnowledge, stack)) {
                 session.addedKnowledge.add(stack.copy());
             }
             savePersistedTemporaryKnowledge(player, session.addedKnowledge);
-            return;
+            return containsEquivalentKnowledge(session.addedKnowledge, stack);
         }
 
         List<ItemStack> persistedStacks = readPersistedTemporaryKnowledge(player);
@@ -136,6 +144,7 @@ public class NetworkTransmutationEvents {
             persistedStacks.add(stack.copy());
         }
         savePersistedTemporaryKnowledge(player, persistedStacks);
+        return containsEquivalentKnowledge(readPersistedTemporaryKnowledge(player), stack);
     }
 
     private static boolean removeEquivalentKnowledge(List<ItemStack> stacks, ItemStack candidate) {

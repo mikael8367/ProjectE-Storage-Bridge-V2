@@ -1,5 +1,8 @@
 package com.mikael8367.projectestoragebridge.integration;
 
+import net.minecraft.init.Items;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import org.junit.Test;
 
 import static org.junit.Assert.assertFalse;
@@ -19,5 +22,35 @@ public class ManualNetworkEmcHooksTest {
     @Test
     public void rejectsNegativeSubmittedCount() {
         assertFalse(ManualNetworkEmcHooks.isValidRemainder(0, -1));
+    }
+
+    @Test
+    public void acceptsOnlyExactExtractedItemVariantAndAmount() {
+        ItemStack template = new ItemStack(Items.DIAMOND, 1);
+        ItemStack extracted = new ItemStack(Items.DIAMOND, 5);
+
+        assertTrue(ManualNetworkEmcHooks.isExactExtraction(extracted, template, 5));
+        assertFalse(ManualNetworkEmcHooks.isExactExtraction(extracted, template, 4));
+        assertFalse(ManualNetworkEmcHooks.isExactExtraction(
+            new ItemStack(Items.EMERALD, 5), template, 5
+        ));
+    }
+
+    @Test
+    public void exactExtractionMustPreserveNbt() {
+        ItemStack template = new ItemStack(Items.DIAMOND, 1);
+        NBTTagCompound expected = new NBTTagCompound();
+        expected.setString("variant", "alpha");
+        template.setTagCompound(expected);
+
+        ItemStack sameVariant = new ItemStack(Items.DIAMOND, 2);
+        sameVariant.setTagCompound(expected.copy());
+        ItemStack differentVariant = new ItemStack(Items.DIAMOND, 2);
+        NBTTagCompound other = new NBTTagCompound();
+        other.setString("variant", "beta");
+        differentVariant.setTagCompound(other);
+
+        assertTrue(ManualNetworkEmcHooks.isExactExtraction(sameVariant, template, 2));
+        assertFalse(ManualNetworkEmcHooks.isExactExtraction(differentVariant, template, 2));
     }
 }
