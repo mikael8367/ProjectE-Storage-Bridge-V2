@@ -402,18 +402,43 @@ public class NetworkTransmutationEvents {
     @SubscribeEvent
     public void onPlayerClone(PlayerEvent.Clone event) {
         EntityPlayer player = event.getEntityPlayer();
+        if (player.world.isRemote) {
+            return;
+        }
+
         UUID playerId = player.getUniqueID();
         cleanupRetryAt.remove(playerId);
 
         TransmutationSession session = sessions.remove(playerId);
+        List<ItemStack> ownedKnowledge = new ArrayList<>();
+
         if (session != null) {
-            // The new player may inherit ProjectE's capability but not this handler's
-            // in-memory session. Recreate the recovery ledger on the replacement entity
-            // before attempting cleanup, so an unavailable capability cannot lose ownership.
-            savePersistedTemporaryKnowledge(player, session.addedKnowledge);
-            removeTemporaryKnowledge(player, session.addedKnowledge, true);
+            for (ItemStack stack : session.addedKnowledge) {
+                if (stack != null && !stack.isEmpty()
+                    && !containsEquivalentKnowledge(ownedKnowledge, stack)) {
+                    ownedKnowledge.add(stack.copy());
+                }
+            }
         } else {
-            removePersistedTemporaryKnowledge(player, true);
+            for (ItemStack stack : readPersistedTemporaryKnowledge(event.getOriginal())) {
+                if (!containsEquivalentKnowledge(ownedKnowledge, stack)) {
+                    ownedKnowledge.add(stack.copy());
+                }
+            }
+        }
+
+        // Merge any ledger already copied to the replacement entity.
+        for (ItemStack stack : readPersistedTemporaryKnowledge(player)) {
+            if (!containsEquivalentKnowledge(ownedKnowledge, stack)) {
+                ownedKnowledge.add(stack.copy());
+            }
+        }
+
+        if (!ownedKnowledge.isEmpty()) {
+            // Do not remove knowledge during Clone: some capability providers finish
+            // copying their state after this event. The server tick/login cleanup runs
+            // after cloning is complete and retries while the persisted ledger exists.
+            savePersistedTemporaryKnowledge(player, ownedKnowledge);
         }
     }
 
