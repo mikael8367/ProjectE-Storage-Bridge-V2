@@ -96,7 +96,17 @@ public class NetworkTransmutationEvents {
         if (session != null) {
             boolean removed = removeEquivalentKnowledge(session.addedKnowledge, stack);
             if (removed) {
-                savePersistedTemporaryKnowledge(player, session.addedKnowledge);
+                try {
+                    savePersistedTemporaryKnowledge(player, session.addedKnowledge);
+                } catch (RuntimeException saveError) {
+                    // Restore in-memory ownership if persistence failed. The caller
+                    // treats promotion as failed and must not leave this entry outside
+                    // the session cleanup ledger.
+                    if (!containsEquivalentKnowledge(session.addedKnowledge, stack)) {
+                        session.addedKnowledge.add(stack.copy());
+                    }
+                    throw saveError;
+                }
                 return 1;
             }
             return 0;

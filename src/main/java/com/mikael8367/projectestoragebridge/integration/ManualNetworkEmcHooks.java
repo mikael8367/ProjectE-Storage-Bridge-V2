@@ -212,11 +212,18 @@ public final class ManualNetworkEmcHooks {
                 }
             }
         } catch (RuntimeException knowledgeError) {
-            if (!knowledgeWasPresent) {
-                rollbackKnowledge(provider, template);
+            boolean knowledgeWasRolledBack = knowledgeWasPresent
+                || rollbackKnowledge(provider, template);
+            logError(
+                "ProjectE could not save transmutation knowledge; "
+                    + (knowledgeWasRolledBack
+                        ? "restoring the SSN stock."
+                        : "the learned entry could not be removed, so the item remains consumed."),
+                knowledgeError
+            );
+            if (knowledgeWasRolledBack) {
+                reconcileStoredCount(master, player, matcher, template, expectedStockAfterInsert);
             }
-            logError("ProjectE could not save transmutation knowledge; restoring the SSN stock.", knowledgeError);
-            reconcileStoredCount(master, player, matcher, template, expectedStockAfterInsert);
             return remaining;
         }
 
@@ -224,11 +231,17 @@ public final class ManualNetworkEmcHooks {
         // before the EMC credit becomes irreversible.
         int promotionState = NetworkTransmutationEvents.promoteTemporaryKnowledge(player, template);
         if (promotionState < 0) {
-            if (learnedHere) {
-                rollbackKnowledge(provider, template);
+            boolean knowledgeWasRolledBack = !learnedHere || rollbackKnowledge(provider, template);
+            logError(
+                "Could not transfer temporary knowledge ownership; "
+                    + (knowledgeWasRolledBack
+                        ? "restoring the SSN stock."
+                        : "the learned entry could not be removed, so the item remains consumed."),
+                null
+            );
+            if (knowledgeWasRolledBack) {
+                reconcileStoredCount(master, player, matcher, template, expectedStockAfterInsert);
             }
-            logError("Could not transfer temporary knowledge ownership; restoring the SSN stock.", null);
-            reconcileStoredCount(master, player, matcher, template, expectedStockAfterInsert);
             return remaining;
         }
 
@@ -240,13 +253,19 @@ public final class ManualNetworkEmcHooks {
             balanceAtCredit = provider.getEmc();
             emcAfter = EmcCreditMath.calculateAfter(balanceAtCredit, unitSellValue, inserted);
         } catch (RuntimeException error) {
-            if (learnedHere) {
-                rollbackKnowledge(provider, template);
-            }
+            boolean knowledgeWasRolledBack = !learnedHere || rollbackKnowledge(provider, template);
             if (promotionState > 0) {
                 NetworkTransmutationEvents.restoreTemporaryKnowledge(player, template);
             }
-            reconcileStoredCount(master, player, matcher, template, expectedStockAfterInsert);
+            if (knowledgeWasRolledBack) {
+                reconcileStoredCount(master, player, matcher, template, expectedStockAfterInsert);
+            } else {
+                logError(
+                    "The newly learned entry could not be removed after EMC calculation failed; "
+                        + "the item remains consumed to avoid free permanent knowledge.",
+                    error
+                );
+            }
             logError("Could not calculate the final ProjectE EMC balance; conversion was rolled back.", error);
             return remaining;
         }
@@ -311,13 +330,19 @@ public final class ManualNetworkEmcHooks {
         }
 
         if (!credited) {
-            if (learnedHere) {
-                rollbackKnowledge(provider, template);
-            }
+            boolean knowledgeWasRolledBack = !learnedHere || rollbackKnowledge(provider, template);
             if (promotionState > 0) {
                 NetworkTransmutationEvents.restoreTemporaryKnowledge(player, template);
             }
-            reconcileStoredCount(master, player, matcher, template, expectedStockAfterInsert);
+            if (knowledgeWasRolledBack) {
+                reconcileStoredCount(master, player, matcher, template, expectedStockAfterInsert);
+            } else {
+                logError(
+                    "ProjectE rejected the EMC credit and its new knowledge could not be removed; "
+                        + "the item remains consumed to avoid free permanent knowledge.",
+                    null
+                );
+            }
             return remaining;
         }
 
@@ -406,14 +431,22 @@ public final class ManualNetworkEmcHooks {
             && ItemStack.areItemStackTagsEqual(extracted, template);
     }
 
-    private static void rollbackKnowledge(IKnowledgeProvider provider, ItemStack stack) {
+    private static boolean rollbackKnowledge(IKnowledgeProvider provider, ItemStack stack) {
         try {
-            if (provider.hasKnowledge(stack) && !provider.removeKnowledge(stack)
-                && provider.hasKnowledge(stack)) {
-                logWarn("Could not roll back newly learned transmutation knowledge for " + stack + ".");
+            if (!provider.hasKnowledge(stack)) {
+                return true;
             }
+
+            provider.removeKnowledge(stack);
+            if (!provider.hasKnowledge(stack)) {
+                return true;
+            }
+
+            logWarn("Could not roll back newly learned transmutation knowledge for " + stack + ".");
+            return false;
         } catch (RuntimeException error) {
             logError("Failed to roll back transmutation knowledge after an EMC credit failure.", error);
+            return false;
         }
     }
 
