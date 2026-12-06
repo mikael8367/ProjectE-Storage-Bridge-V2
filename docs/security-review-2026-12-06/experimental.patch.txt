@@ -1,0 +1,52 @@
+--- a/src/main/java/com/mikael8367/projectestoragebridge/integration/VirtualKnowledgeNetworkHooks.java
++++ b/src/main/java/com/mikael8367/projectestoragebridge/integration/VirtualKnowledgeNetworkHooks.java
+@@ -66,7 +66,10 @@
+                 }
+ 
+                 ItemStack virtualStack = ItemHelper.getNormalizedStack(known.copy());
+-                if (virtualStack.isEmpty()) {
++                // ProjectE knowledge and EMC are not a general price for arbitrary
++                // NBT/capability payloads (e.g. a container with stored contents).
++                // Keep such items physical-only until they can be valued safely.
++                if (!isSafeVirtualTemplate(virtualStack)) {
+                     continue;
+                 }
+                 virtualStack.setCount(1);
+@@ -118,7 +121,7 @@
+             }
+ 
+             ItemStack template = ItemHelper.getNormalizedStack(requested.copy());
+-            if (template.isEmpty()) {
++            if (!isSafeVirtualTemplate(template)) {
+                 return physicalResult;
+             }
+             template.setCount(1);
+@@ -210,7 +213,14 @@
+             }
+ 
+             if (shift) {
+-                ItemHandlerHelper.giveItemToPlayer(player, result);
++                try {
++                    ItemHandlerHelper.giveItemToPlayer(player, result);
++                } catch (RuntimeException deliveryError) {
++                    // Delivery may already have changed the inventory. Returning the
++                    // physical stack would let SSN issue it a second time; never retry
++                    // an ambiguous delivery or refund an EMC debit after that point.
++                    logWarn("Virtual SSN shift delivery failed after it started; inspect the player's inventory and EMC.", deliveryError);
++                }
+                 return ItemStack.EMPTY;
+             }
+             return result;
+@@ -221,6 +231,12 @@
+         }
+ 
+         return physicalResult;
++    }
++
++    /** Reject unpriced data, including serialized Forge capability payloads. */
++    static boolean isSafeVirtualTemplate(ItemStack stack) {
++        return stack != null && !stack.isEmpty() && !stack.hasTagCompound()
++            && !stack.serializeNBT().hasKey("ForgeCaps");
+     }
+ 
+     /**

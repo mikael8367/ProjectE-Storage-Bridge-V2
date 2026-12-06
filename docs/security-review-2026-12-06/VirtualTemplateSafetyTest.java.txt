@@ -1,0 +1,40 @@
+package com.mikael8367.projectestoragebridge.integration;
+
+import net.minecraft.init.Bootstrap;
+import net.minecraft.init.Items;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import org.junit.BeforeClass;
+import org.junit.Test;
+
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+public class VirtualTemplateSafetyTest {
+    @BeforeClass
+    public static void bootstrap() {
+        if (!Bootstrap.isRegistered()) Bootstrap.register();
+    }
+
+    @Test
+    public void ordinaryStackIsAllowed() {
+        assertTrue(VirtualKnowledgeNetworkHooks.isSafeVirtualTemplate(new ItemStack(Items.DIAMOND)));
+    }
+
+    @Test
+    public void itemWithArbitraryPayloadIsRejectedWithoutMutation() {
+        ItemStack stack = new ItemStack(Items.DIAMOND);
+        NBTTagCompound payload = new NBTTagCompound();
+        payload.setString("unpriced_contents", "valuable items");
+        stack.setTagCompound(payload);
+        NBTTagCompound before = stack.serializeNBT();
+        assertFalse(VirtualKnowledgeNetworkHooks.isSafeVirtualTemplate(stack));
+        assertTrue(before.equals(stack.serializeNBT()));
+    }
+
+    @Test
+    public void nullAndEmptyAreRejected() {
+        assertFalse(VirtualKnowledgeNetworkHooks.isSafeVirtualTemplate(null));
+        assertFalse(VirtualKnowledgeNetworkHooks.isSafeVirtualTemplate(ItemStack.EMPTY));
+    }
+}
