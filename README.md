@@ -38,9 +38,9 @@ Os itens virtuais não são armazenados em baús nem em inventários do SSN. Ele
 
 ### EMC ao inserir itens manualmente
 
-**Desativado no build atual.** Os hooks de inserção manual existem no código, mas `CONVERSION_HOOKS_ENABLED` permanece `false`. Inserções com o cursor ou shift-click passam por um wrapper que tenta armazenar os itens fisicamente via Simple Storage Network; nenhum item é convertido em EMC por esta integração. Uma pilha recusada pode permanecer no cursor se a rede não tiver armazenamento compatível ou capacidade disponível. A causa de uma recusa específica precisa ser verificada na rede.
+**Desativado no build atual.** A conversão manual em EMC permanece desativada. As inserções por cursor e shift-click seguem diretamente o caminho nativo da Simple Storage Network, sem o wrapper da integração. A recusa ou aceitação parcial depende do comportamento da rede e dos armazenamentos conectados.
 
-A conversão só deve ser habilitada depois de concluir e validar o controle transacional contra duplicação, perda de itens e recuperação após falhas. Mesmo com a conversão desativada, se um armazenamento aceitar itens e lançar uma exceção e a contagem seguinte falhar, o wrapper retém a pilha original e os itens podem existir também na rede. O log identifica esse estado incerto; pare de repetir a operação e confira os itens no cursor, inventário e rede usando um backup.
+A conversão só deve ser habilitada após existir e ser validado um protocolo transacional contra duplicação e perda. A retirada virtual delega a entrega à SSN uma única vez; falhas após o débito de EMC, inclusive interrupções ou falhas na entrega por outros mods, ainda não têm recuperação transacional garantida. Faça backup antes de testar em jogo e confira os inventários e EMC se ocorrer uma falha.
 
 ### Mesa de Transmutação
 
