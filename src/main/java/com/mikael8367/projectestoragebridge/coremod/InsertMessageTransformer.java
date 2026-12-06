@@ -140,13 +140,47 @@ public final class InsertMessageTransformer implements IClassTransformer {
                 insn = next;
             }
 
-            AbstractInsnNode finalStackStore = null;
+            // Insert after the exact-NBT and relaxed-NBT physical request branches
+            // have joined, immediately before SSN tests the final stack for delivery.
+            // Inserting after the second ASTORE would run only when the first request
+            // returned empty and would skip partial physical results.
+            AbstractInsnNode finalStackCheckLoad = null;
+            AbstractInsnNode firstGetStacksCall = null;
             for (insn = target.instructions.getFirst(); insn != null; insn = insn.getNext()) {
-                if (insn instanceof VarInsnNode && insn.getOpcode() == Opcodes.ASTORE
-                    && ((VarInsnNode) insn).var == stack) finalStackStore = insn;
+                if (insn instanceof MethodInsnNode) {
+                    MethodInsnNode call = (MethodInsnNode) insn;
+                    if (TILE_MASTER.equals(call.owner) && "getStacks".equals(call.name)
+                        && "()Ljava/util/List;".equals(call.desc)) {
+                        firstGetStacksCall = insn;
+                        break;
+                    }
+                }
             }
-            if (appended != 1 || finalStackStore == null) {
-                log("Could not locate SSN's final physical request result; virtual integration skipped.");
+            if (firstGetStacksCall != null) {
+                for (insn = target.instructions.getFirst(); insn != firstGetStacksCall; insn = insn.getNext()) {
+                    if (!(insn instanceof MethodInsnNode)) {
+                        continue;
+                    }
+                    MethodInsnNode call = (MethodInsnNode) insn;
+                    if (!"net/minecraft/item/ItemStack".equals(call.owner)
+                        || !"isEmpty".equals(call.name) || !"()Z".equals(call.desc)) {
+                        continue;
+                    }
+                    AbstractInsnNode previous = insn.getPrevious();
+                    while (previous != null && (previous.getType() == AbstractInsnNode.LABEL
+                        || previous.getType() == AbstractInsnNode.LINE
+                        || previous.getType() == AbstractInsnNode.FRAME)) {
+                        previous = previous.getPrevious();
+                    }
+                    if (previous instanceof VarInsnNode
+                        && previous.getOpcode() == Opcodes.ALOAD
+                        && ((VarInsnNode) previous).var == stack) {
+                        finalStackCheckLoad = previous;
+                    }
+                }
+            }
+            if (appended != 1 || finalStackCheckLoad == null) {
+                log("Could not locate SSN's post-extraction stack check; virtual integration skipped.");
                 return basicClass;
             }
 
@@ -169,7 +203,7 @@ public final class InsertMessageTransformer implements IClassTransformer {
                     + "Lnet/minecraft/item/ItemStack;",
                 false));
             resolve.add(new VarInsnNode(Opcodes.ASTORE, stack));
-            target.instructions.insert(finalStackStore, resolve);
+            target.instructions.insertBefore(finalStackCheckLoad, resolve);
 
             log("SSN RequestMessage ProjectE virtual-stock hooks installed.");
             return writeClass(node);
