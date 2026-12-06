@@ -20,6 +20,14 @@ public class ManualNetworkEmcHooksTest {
     }
 
     @Test
+    public void onlyPositiveEmcItemsInBridgeNetworksUseDirectConversion() {
+        assertTrue(ManualNetworkEmcHooks.shouldConvertDirectly(true, 256L));
+        assertFalse(ManualNetworkEmcHooks.shouldConvertDirectly(false, 256L));
+        assertFalse(ManualNetworkEmcHooks.shouldConvertDirectly(true, 0L));
+        assertFalse(ManualNetworkEmcHooks.shouldConvertDirectly(true, -1L));
+    }
+
+    @Test
     public void acceptsOnlyRemaindersWithinSubmittedCount() {
         assertTrue(ManualNetworkEmcHooks.isValidRemainder(0, 64));
         assertTrue(ManualNetworkEmcHooks.isValidRemainder(32, 64));
