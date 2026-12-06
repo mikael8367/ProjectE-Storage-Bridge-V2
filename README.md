@@ -10,7 +10,7 @@ Mod para Minecraft **1.12.2**, baseado em **Minecraft Forge 14.23.5.2860** e **J
 | Forge | 14.23.5.2860 |
 | Java | 8 |
 | ProjectE | 1.12.2-PE1.4.1 (CurseForge file ID 2702991) |
-| Simple Storage Network | 1.12.2-2.0.1 (CurseForge file ID 8444906) |
+| Simple Storage Network | 2.0.1 (CurseForge file ID 8444906) |
 
 **OptiFine HD U G5** é opcional e não é uma dependência do mod. A combinação completa precisa ser validada dentro do jogo com o launcher e os demais mods instalados.
 
