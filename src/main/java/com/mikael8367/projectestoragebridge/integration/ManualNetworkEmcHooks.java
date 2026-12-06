@@ -32,6 +32,9 @@ public final class ManualNetworkEmcHooks {
             return master == null || stack == null ? 0 : stack.getCount();
         }
         if (simulate) {
+            if (canConvertDirectly(master, stack)) {
+                return 0;
+            }
             try {
                 int remainder = master.insertStack(stack.copy(), true);
                 return isValidRemainder(remainder, stack.getCount()) ? remainder : stack.getCount();
@@ -123,8 +126,10 @@ public final class ManualNetworkEmcHooks {
             return false;
         }
         try {
+            ItemStack singleItem = template.copy();
+            singleItem.setCount(1);
             IEMCProxy proxy = ProjectEAPI.getEMCProxy();
-            return proxy != null && shouldConvertDirectly(true, proxy.getSellValue(template));
+            return proxy != null && shouldConvertDirectly(true, proxy.getSellValue(singleItem));
         } catch (RuntimeException error) {
             logWarn("Could not preflight direct EMC conversion during SSN simulation.", error);
             return false;
