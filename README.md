@@ -20,7 +20,7 @@ O cabo verde funciona como um nó conectável da Simple Storage Network. Ele nã
 
 ### Itens conhecidos do ProjectE no terminal SSN
 
-O terminal da Simple Storage Network também apresenta como estoque virtual os itens conhecidos pelo jogador na Mesa de Transmutação do ProjectE:
+O terminal SSN de uma rede que contém o cabo verde apresenta como estoque virtual os itens conhecidos pelo jogador na Mesa de Transmutação do ProjectE. Terminais de outras redes, sem esse cabo, mantêm o comportamento normal:
 
 - somente itens conhecidos com valor de EMC positivo são apresentados;
 - a quantidade virtual é calculada a partir do EMC disponível e do valor unitário do item;
