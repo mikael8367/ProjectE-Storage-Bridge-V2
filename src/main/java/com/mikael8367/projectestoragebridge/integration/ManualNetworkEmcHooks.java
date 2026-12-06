@@ -13,6 +13,9 @@ import net.minecraft.item.ItemStack;
 
 public final class ManualNetworkEmcHooks {
 
+    // Kept disabled until the cross-mod conversion transaction can be validated in-game.
+    static final boolean CONVERSION_HOOKS_ENABLED = false;
+
     private ManualNetworkEmcHooks() {
     }
 
@@ -73,6 +76,9 @@ public final class ManualNetworkEmcHooks {
         // the authoritative network through this conversion hook.
         if (player == null || player.world == null || player.world.isRemote) {
             return submittedCount;
+        }
+        if (!CONVERSION_HOOKS_ENABLED) {
+            return insertNormally(master, stack, matcher);
         }
 
         // Manual deposits convert only in the SSN network physically connected to
