@@ -5,6 +5,7 @@ import moze_intel.projecte.api.ProjectEAPI;
 import moze_intel.projecte.api.capabilities.IKnowledgeProvider;
 import moze_intel.projecte.api.proxy.IEMCProxy;
 import mrriegel.storagenetwork.block.master.TileMaster;
+import net.minecraft.entity.player.EntityPlayer;
 import mrriegel.storagenetwork.data.ItemStackMatcher;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
