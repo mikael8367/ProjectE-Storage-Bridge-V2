@@ -204,6 +204,26 @@ public final class VirtualKnowledgeNetworkHooks {
         return physicalResult;
     }
 
+    /**
+     * Raw EMC includes all ProjectE Klein Star input slots. The public
+     * getAvailableEMC() value is capped at the table maximum and cannot verify
+     * withdrawals made while the player's provider is already full.
+     */
+    private static BigInteger getRawAvailableEmc(IKnowledgeProvider provider) {
+        BigInteger total = BigInteger.valueOf(provider.getEmc());
+        IItemHandler inputs = provider.getInputAndLocks();
+        for (int slot = 0; slot < inputs.getSlots(); slot++) {
+            ItemStack stack = inputs.getStackInSlot(slot);
+            if (!stack.isEmpty() && stack.getItem() instanceof IItemEmc) {
+                long stored = ((IItemEmc) stack.getItem()).getStoredEmc(stack);
+                if (stored > 0L) {
+                    total = total.add(BigInteger.valueOf(stored));
+                }
+            }
+        }
+        return total;
+    }
+
     private static ItemStack findEquivalent(List<ItemStack> stacks, ItemStack candidate) {
         for (ItemStack existing : stacks) {
             if (existing != null && !existing.isEmpty()
