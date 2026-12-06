@@ -37,8 +37,7 @@ final class VirtualKnowledgeStackList {
         for (ItemStack existing : stacks) {
             if (existing != null && !existing.isEmpty()
                 && ItemHandlerHelper.canItemStacksStack(existing, virtualStack)) {
-                long combined = (long) existing.getCount() + virtualCount;
-                existing.setCount((int) Math.min(Integer.MAX_VALUE, combined));
+                existing.setCount(VirtualKnowledgeStackMath.saturatedAdd(existing.getCount(), virtualCount));
                 return;
             }
         }
