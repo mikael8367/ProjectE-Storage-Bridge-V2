@@ -7,16 +7,58 @@ import mrriegel.storagenetwork.block.TileConnectable;
 import mrriegel.storagenetwork.block.master.TileMaster;
 import mrriegel.storagenetwork.capabilities.StorageNetworkCapabilities;
 import net.minecraft.block.Block;
+import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ITickable;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
+import net.minecraftforge.common.util.FakePlayer;
+import java.util.ArrayList;
+import java.util.UUID;
 import java.util.Set;
 
 public class TileGreenStorageCable extends TileConnectable implements ITickable {
 
+    private static final String OWNER_NBT_KEY = "owner_uuid";
+
     private int refreshTimer;
+    private UUID ownerUuid;
+
+    /** Called only by the block placement callback; item NBT is never trusted. */
+    void bindOwnerFromPlacement(EntityLivingBase placer, World placementWorld) {
+        // Clear any BlockEntityTag injected into the new tile before evaluating the placer.
+        ownerUuid = null;
+        boolean serverWorld = placementWorld != null && !placementWorld.isRemote;
+        boolean serverPlayer = placer instanceof EntityPlayerMP;
+        boolean fakePlayer = placer instanceof FakePlayer;
+        boolean sameWorld = placementWorld != null && placer != null && placer.world == placementWorld;
+        UUID playerId = placer == null ? null : placer.getUniqueID();
+        ownerUuid = BridgeCableOwnership.ownerForPlacement(
+            serverWorld, serverPlayer, fakePlayer, sameWorld, playerId
+        );
+        markDirty();
+    }
+
+    /** Null for legacy/unowned cables. */
+    public UUID getOwnerUuid() {
+        return ownerUuid;
+    }
+
+    @Override
+    public NBTTagCompound writeToNBT(NBTTagCompound compound) {
+        super.writeToNBT(compound);
+        BridgeCableOwnership.writeOwner(compound, OWNER_NBT_KEY, ownerUuid);
+        return compound;
+    }
+
+    @Override
+    public void readFromNBT(NBTTagCompound compound) {
+        super.readFromNBT(compound);
+        ownerUuid = BridgeCableOwnership.readOwner(compound, OWNER_NBT_KEY);
+    }
 
     @Override
     public void update() {
@@ -107,6 +149,43 @@ public class TileGreenStorageCable extends TileConnectable implements ITickable 
             System.err.println("[ProjectE Storage Bridge] Could not verify whether the SSN network contains a bridge cable: " + error);
         }
         return false;
+    }
+
+    /**
+     * Candidate owner among the positions SSN reports, not proof of ownership of
+     * the entire network: SSN may omit unloaded or uncached positions. Do not use
+     * this result to authorize conversion unless network completeness is proven.
+     * Ambiguity, unloaded listed members or errors return null. Conversion remains disabled.
+     */
+    public static UUID getUniqueNetworkBridgeOwner(TileMaster master) {
+        try {
+            if (master == null || master.getWorld() == null || master.getWorld().isRemote) {
+                return null;
+            }
+            Set<DimPos> positions = master.getConnectablePositions();
+            if (positions == null || positions.isEmpty()) {
+                return null;
+            }
+            boolean foundCable = false;
+            java.util.List<UUID> owners = new ArrayList<>();
+            for (DimPos position : positions) {
+                if (position == null || !position.isLoaded()) {
+                    return null;
+                }
+                TileEntity connected = position.getTileEntity(TileEntity.class);
+                if (connected == null) {
+                    return null;
+                }
+                if (connected instanceof TileGreenStorageCable) {
+                    foundCable = true;
+                    owners.add(((TileGreenStorageCable) connected).getOwnerUuid());
+                }
+            }
+            return foundCable ? BridgeCableOwnership.uniqueOwner(owners) : null;
+        } catch (RuntimeException error) {
+            System.err.println("[ProjectE Storage Bridge] Could not resolve SSN bridge cable ownership: " + error);
+            return null;
+        }
     }
 
     public static void refreshAdjacentNetworks(World world, BlockPos cablePos) {
