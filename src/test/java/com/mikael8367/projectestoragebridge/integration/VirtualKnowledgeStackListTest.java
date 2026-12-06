@@ -15,7 +15,7 @@ public class VirtualKnowledgeStackListTest {
 
     @Test
     public void snapshotDoesNotMutateStorageOwnedStacksWhenVirtualStockIsMerged() {
-        ItemStack physical = new ItemStack(Items.STONE, 3);
+        ItemStack physical = new ItemStack(Items.APPLE, 3);
         List<ItemStack> source = Arrays.asList(physical);
 
         List<ItemStack> response = VirtualKnowledgeStackList.snapshot(source);
@@ -62,7 +62,7 @@ public class VirtualKnowledgeStackListTest {
     public void emptyAndInvalidVirtualStacksAreIgnored() {
         List<ItemStack> response = VirtualKnowledgeStackList.snapshot(Arrays.asList(new ItemStack(Items.STONE, 2)));
         VirtualKnowledgeStackList.append(response, ItemStack.EMPTY, 4);
-        VirtualKnowledgeStackList.append(response, new ItemStack(Items.DIRT), 0);
+        VirtualKnowledgeStackList.append(response, new ItemStack(Items.BREAD), 0);
 
         assertEquals(1, response.size());
         assertEquals(2, response.get(0).getCount());
