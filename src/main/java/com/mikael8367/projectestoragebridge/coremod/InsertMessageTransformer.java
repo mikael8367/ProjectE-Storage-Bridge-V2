@@ -42,6 +42,8 @@ public final class InsertMessageTransformer implements IClassTransformer {
         "mrriegel.storagenetwork.item.remote.ContainerRemote";
     private static final String FAST_REMOTE_CONTAINER_TARGET =
         "mrriegel.storagenetwork.gui.fb.ContainerFastRemote";
+    private static final String INVENTORY_CONTAINER_TARGET =
+        "mrriegel.storagenetwork.gui.ContainerInventory";
     private static final String TILE_MASTER =
         "mrriegel/storagenetwork/block/master/TileMaster";
     private static final String TILE_MASTER_DESC = "L" + TILE_MASTER + ";";
@@ -84,6 +86,10 @@ public final class InsertMessageTransformer implements IClassTransformer {
 
         if (matches(FAST_REMOTE_CONTAINER_TARGET, name, transformedName)) {
             return transformPeriodicRefresh(basicClass, "ContainerFastRemote");
+        }
+
+        if (matches(INVENTORY_CONTAINER_TARGET, name, transformedName)) {
+            return transformPeriodicRefresh(basicClass, "ContainerInventory");
         }
 
         return basicClass;
@@ -245,7 +251,7 @@ public final class InsertMessageTransformer implements IClassTransformer {
      * TileMaster.getStacks() directly. That bypasses RequestMessage, so without
      * this hook the first virtual list is later overwritten by physical stock.
      *
-     * The four target containers cover the normal/fast request table and remote.
+     * The five target containers cover the normal/fast request table, remote, and inventory.
      * This method is deliberately fail-closed: it patches only one canInteractWith
      * method with one direct TileMaster.getStacks call and a unique TileMaster local.
      */
