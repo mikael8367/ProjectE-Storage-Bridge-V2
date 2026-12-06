@@ -64,6 +64,11 @@ public final class ManualNetworkEmcHooks {
         final ItemStackMatcher matcher = new ItemStackMatcher(template, true, false, true);
 
         if (simulate) {
+            if (canConvertDirectly(master, template)) {
+                // Tell SSN that the complete stack is accepted. The real server
+                // call performs the EMC transaction without requiring a free slot.
+                return 0;
+            }
             try {
                 int remainder = master.insertStack(stack.copy(), true);
                 return isValidRemainder(remainder, submittedCount) ? remainder : submittedCount;
@@ -72,18 +77,12 @@ public final class ManualNetworkEmcHooks {
                 return submittedCount;
             }
         }
-        // EMC is player-owned, so a missing or client-side player must never mutate
-        // the authoritative network through this conversion hook.
+
         if (player == null || player.world == null || player.world.isRemote) {
             return submittedCount;
         }
-        if (!CONVERSION_HOOKS_ENABLED) {
-            return insertNormally(master, stack, matcher);
-        }
-
-        // Manual deposits convert only in the SSN network physically connected to
-        // this mod's green bridge cable. Other SSN networks keep vanilla storage.
-        if (!TileGreenStorageCable.networkContainsBridgeCable(master)) {
+        if (!CONVERSION_HOOKS_ENABLED
+            || !TileGreenStorageCable.networkContainsBridgeCable(master)) {
             return insertNormally(master, stack, matcher);
         }
 
@@ -93,9 +92,6 @@ public final class ManualNetworkEmcHooks {
             provider = player.getCapability(ProjectEAPI.KNOWLEDGE_CAPABILITY, null);
             emcProxy = ProjectEAPI.getEMCProxy();
         } catch (RuntimeException apiError) {
-            // Capability/proxy lookup is third-party API code too. A lookup failure
-            // must not crash SSN's packet/container handler; store normally without
-            // attempting a ProjectE transaction.
             logWarn("Could not access the ProjectE manual-insertion API; using normal SSN storage.", apiError);
             return insertNormally(master, stack, matcher);
         }
@@ -112,156 +108,43 @@ public final class ManualNetworkEmcHooks {
             return insertNormally(master, stack, matcher);
         }
 
-        if (unitSellValue <= 0L) {
+        if (!shouldConvertDirectly(true, unitSellValue)) {
             return insertNormally(master, stack, matcher);
         }
 
-        final int stockBefore;
-        final int simulatedRemaining;
+        // A bridge-cable deposit is a conversion transaction, not a physical
+        // storage insertion. It must work even when every SSN inventory is full.
+        return convertDirectlyToEmc(player, provider, template, unitSellValue, submittedCount);
+    }
+
+    private static boolean canConvertDirectly(TileMaster master, ItemStack template) {
+        if (!CONVERSION_HOOKS_ENABLED || master == null || template == null || template.isEmpty()
+            || !TileGreenStorageCable.networkContainsBridgeCable(master)) {
+            return false;
+        }
+        try {
+            IEMCProxy proxy = ProjectEAPI.getEMCProxy();
+            return proxy != null && shouldConvertDirectly(true, proxy.getSellValue(template));
+        } catch (RuntimeException error) {
+            logWarn("Could not preflight direct EMC conversion during SSN simulation.", error);
+            return false;
+        }
+    }
+
+    static boolean shouldConvertDirectly(boolean bridgeNetwork, long unitSellValue) {
+        return bridgeNetwork && unitSellValue > 0L;
+    }
+
+    private static int convertDirectlyToEmc(EntityPlayerMP player, IKnowledgeProvider provider,
+                                            ItemStack template, long unitSellValue, int submittedCount) {
         final long balanceBefore;
         try {
-            stockBefore = getExactStoredCount(master, matcher);
-            simulatedRemaining = master.insertStack(stack.copy(), true);
             balanceBefore = provider.getEmc();
+            // Reject overflow before changing ProjectE knowledge or the cursor stack.
+            EmcCreditMath.calculateAfter(balanceBefore, unitSellValue, submittedCount);
         } catch (RuntimeException error) {
-            logWarn("Could not safely simulate a manual SSN insertion; using guarded normal storage.", error);
-            return insertNormally(master, stack, matcher);
-        }
-
-        if (!isValidRemainder(simulatedRemaining, submittedCount)) {
-            logWarn("SSN returned an invalid simulated remainder; refusing EMC conversion.");
+            logWarn("Could not safely calculate the EMC credit for a direct SSN conversion.", error);
             return submittedCount;
-        }
-
-        final int simulatedInserted = submittedCount - simulatedRemaining;
-        if (simulatedInserted <= 0) {
-            return submittedCount;
-        }
-
-        if ((long) stockBefore + simulatedInserted > Integer.MAX_VALUE) {
-            logWarn("The matching SSN stock exceeds the safe counting range; insertion was refused.");
-            return submittedCount;
-        }
-
-        try {
-            EmcCreditMath.calculateAfter(balanceBefore, unitSellValue, simulatedInserted);
-        } catch (ArithmeticException overflow) {
-            logWarn("EMC balance would overflow; the item was not inserted into the network.", overflow);
-            return submittedCount;
-        }
-
-        // Pass a copy so third-party storage implementations cannot mutate the original
-        // cursor stack before SSN builds the client response.
-        final int remaining;
-        try {
-            remaining = master.insertStack(stack.copy(), false);
-        } catch (RuntimeException insertionError) {
-            // A third-party inventory may throw after accepting part of a stack.
-            // Measure the actual stock delta so the cursor does not keep items that
-            // were already inserted. This failed conversion never grants EMC.
-            logError("SSN insertion threw; resolving the accepted amount without EMC credit.", insertionError);
-            return estimateRemainderAfterUncertainInsert(
-                master, matcher, stockBefore, submittedCount
-            );
-        }
-
-        if (!isValidRemainder(remaining, submittedCount)) {
-            logWarn("SSN returned an invalid insertion remainder; resolving stock delta without EMC credit.");
-            return estimateRemainderAfterUncertainInsert(
-                master, matcher, stockBefore, submittedCount
-            );
-        }
-
-        final int inserted = submittedCount - remaining;
-        if (inserted <= 0) {
-            return remaining;
-        }
-
-        if ((long) stockBefore + inserted > Integer.MAX_VALUE) {
-            logWarn(
-                "Actual matching SSN stock exceeded the safe counting range; "
-                    + "the item was stored normally without EMC conversion."
-            );
-            return remaining;
-        }
-
-        final int expectedStockAfterInsert = stockBefore + inserted;
-        final int stockAfterInsert;
-        try {
-            stockAfterInsert = getExactStoredCount(master, matcher);
-        } catch (RuntimeException error) {
-            logWarn("Could not verify the inserted SSN stock; no EMC was credited.", error);
-            return remaining;
-        }
-
-        if (stockAfterInsert != expectedStockAfterInsert) {
-            logWarn(
-                "SSN's reported insertion count did not match the physical stock change; "
-                    + "conversion was cancelled."
-            );
-            // The normal SSN insert succeeded, but the aggregate stock changed while
-            // callbacks ran. Do not refill by aggregate count: that could duplicate
-            // items another network user already extracted. Keep the accepted items
-            // as ordinary physical SSN stock and cancel EMC conversion.
-            return remaining;
-        }
-
-        final ItemStack simulatedExtraction;
-        try {
-            simulatedExtraction = master.request(matcher, inserted, true);
-        } catch (RuntimeException error) {
-            logWarn("Could not validate the SSN extraction; no EMC was credited.", error);
-            return remaining;
-        }
-
-        if (!isExactExtraction(simulatedExtraction, template, inserted)) {
-            return remaining;
-        }
-
-        final ItemStack extracted;
-        try {
-            extracted = master.request(matcher, inserted, false);
-        } catch (RuntimeException error) {
-            logError(
-                "SSN extraction threw after a successful simulation. Reconciling the network stock; "
-                    + "no EMC was credited.",
-                error
-            );
-            reconcileStoredCount(master, player, matcher, template, expectedStockAfterInsert);
-            return remaining;
-        }
-
-        if (!isExactExtraction(extracted, template, inserted)) {
-            if (extracted != null && !extracted.isEmpty()) {
-                restoreUnexpectedExtraction(master, player, extracted);
-            }
-            logWarn(
-                "SSN returned a different stack or amount than requested; "
-                    + "restoring the unexpected extraction and cancelling EMC. "
-                    + "The restore routine already returns any unaccepted remainder to the player, "
-                    + "so a second stock reconciliation here would duplicate that remainder."
-            );
-            // Do not reconcile to expectedStockAfterInsert after restoreUnexpectedExtraction:
-            // that method has already either reinserted the extracted stack or returned its
-            // leftover to the player. Refilling the same deficit would duplicate those items.
-            return remaining;
-        }
-
-        final int stockAfterExtraction;
-        try {
-            stockAfterExtraction = getExactStoredCount(master, matcher);
-        } catch (RuntimeException error) {
-            logError("Could not verify SSN stock after extraction; restoring the exact extracted stack.", error);
-            restoreUnexpectedExtraction(master, player, extracted);
-            return remaining;
-        }
-
-        if (stockAfterExtraction != stockBefore) {
-            logWarn(
-                "SSN stock changed unexpectedly after extraction; restoring only the exact stack returned by SSN."
-            );
-            restoreUnexpectedExtraction(master, player, extracted);
-            return remaining;
         }
 
         boolean learnedHere = false;
@@ -271,67 +154,54 @@ public final class ManualNetworkEmcHooks {
             if (!knowledgeWasPresent) {
                 learnedHere = provider.addKnowledge(template.copy());
                 if (!learnedHere && !provider.hasKnowledge(template)) {
-                    logWarn("ProjectE refused to learn the deposited item; restoring the SSN stock.");
-                    restoreUnexpectedExtraction(master, player, extracted);
-                    return remaining;
+                    logWarn("ProjectE refused to learn the deposited item; the cursor stack was retained.");
+                    return submittedCount;
                 }
             }
         } catch (RuntimeException knowledgeError) {
+            // addKnowledge can throw after changing ProjectE's provider. Check and
+            // roll back that partial mutation before allowing the item to remain.
             boolean knowledgeWasRolledBack = knowledgeWasPresent
                 || rollbackKnowledge(provider, template);
-            logError(
-                "ProjectE could not save transmutation knowledge; "
-                    + (knowledgeWasRolledBack
-                        ? "restoring the SSN stock."
-                        : "the learned entry could not be removed, so the item remains consumed."),
-                knowledgeError
-            );
+            logError("ProjectE could not save transmutation knowledge for a direct SSN conversion.",
+                knowledgeError);
             if (knowledgeWasRolledBack) {
-                restoreUnexpectedExtraction(master, player, extracted);
+                return submittedCount;
             }
-            return remaining;
+            logError("New ProjectE knowledge could not be rolled back; consuming the item to avoid free knowledge.",
+                knowledgeError);
+            return 0;
         }
 
-        // A temporary entry must stop belonging to the open-table cleanup ledger
-        // before the EMC credit becomes irreversible.
         int promotionState = NetworkTransmutationEvents.promoteTemporaryKnowledge(player, template);
         if (promotionState < 0) {
             boolean knowledgeWasRolledBack = !learnedHere || rollbackKnowledge(provider, template);
-            logError(
-                "Could not transfer temporary knowledge ownership; "
-                    + (knowledgeWasRolledBack
-                        ? "restoring the SSN stock."
-                        : "the learned entry could not be removed, so the item remains consumed."),
-                null
-            );
             if (knowledgeWasRolledBack) {
-                restoreUnexpectedExtraction(master, player, extracted);
+                logWarn("Could not promote temporary knowledge; the cursor stack was retained.");
+                return submittedCount;
             }
-            return remaining;
+            logError("Temporary knowledge promotion failed and new knowledge could not be rolled back; "
+                + "consuming the item to avoid free permanent knowledge.", null);
+            return 0;
         }
 
         final long balanceAtCredit;
         final long emcAfter;
         try {
-            // Read the balance again after extraction and knowledge events. This avoids
-            // overwriting EMC changed by another synchronous handler.
+            // Re-read immediately before commit so synchronous ProjectE changes
+            // are not overwritten by a stale balance snapshot.
             balanceAtCredit = provider.getEmc();
-            emcAfter = EmcCreditMath.calculateAfter(balanceAtCredit, unitSellValue, inserted);
+            emcAfter = EmcCreditMath.calculateAfter(balanceAtCredit, unitSellValue, submittedCount);
         } catch (RuntimeException error) {
-            boolean knowledgeWasRolledBack = !learnedHere || rollbackKnowledge(provider, template);
-            boolean temporaryOwnershipRestored = promotionState <= 0
-                || NetworkTransmutationEvents.restoreTemporaryKnowledge(player, template);
-            if (knowledgeWasRolledBack || (promotionState > 0 && temporaryOwnershipRestored)) {
-                restoreUnexpectedExtraction(master, player, extracted);
-            } else {
-                logError(
-                    "The new knowledge could not be rolled back and its temporary cleanup ownership "
-                        + "could not be restored; the extracted item remains consumed to avoid free knowledge.",
-                    error
-                );
+            boolean knowledgeRecovered = recoverKnowledgeAfterFailedCredit(
+                player, provider, template, learnedHere, promotionState
+            );
+            logError("Could not calculate the final EMC balance for a direct SSN conversion.", error);
+            if (knowledgeRecovered) {
+                return submittedCount;
             }
-            logError("Could not calculate the final ProjectE EMC balance; conversion was rolled back.", error);
-            return remaining;
+            logError("Knowledge ownership could not be recovered; consuming the item to avoid free knowledge.", error);
+            return 0;
         }
 
         boolean credited;
@@ -340,28 +210,15 @@ public final class ManualNetworkEmcHooks {
             try {
                 long observedBalance = provider.getEmc();
                 credited = observedBalance == emcAfter;
-
                 if (!credited && observedBalance != balanceAtCredit) {
-                    // The balance changed but does not equal our target. The setter or
-                    // another synchronous handler may have partially committed. Treat
-                    // this as committed rather than restoring the item and risking EMC
-                    // duplication.
                     credited = true;
-                    logError(
-                        "ProjectE EMC balance changed to an unexpected value after credit; "
-                            + "the item will not be restored to avoid duplication.",
-                        null
-                    );
+                    logError("ProjectE EMC changed to an unexpected value after direct credit; "
+                        + "the item remains consumed to avoid duplication.", null);
                 }
             } catch (RuntimeException readError) {
-                // ProjectE's setter returned normally. If its follow-up read fails, the
-                // commit state is uncertain; do not restore the item and duplicate EMC.
                 credited = true;
-                logError(
-                    "ProjectE accepted the EMC setter but balance verification failed; "
-                        + "keeping the item consumed to avoid a duplicate credit.",
-                    readError
-                );
+                logError("ProjectE accepted the EMC setter but verification failed; "
+                    + "the item remains consumed to avoid duplicate credit.", readError);
             }
         } catch (RuntimeException setError) {
             try {
@@ -372,54 +229,62 @@ public final class ManualNetworkEmcHooks {
                     credited = false;
                 } else {
                     credited = true;
-                    logError(
-                        "ProjectE EMC setter threw after an unexpected balance change; "
-                            + "keeping the item consumed to avoid duplication.",
-                        setError
-                    );
+                    logError("ProjectE EMC changed unexpectedly after a failed setter; "
+                        + "the item remains consumed to avoid duplication.", setError);
                 }
             } catch (RuntimeException readError) {
-                // Neither setter outcome nor balance can be confirmed. Prefer the
-                // no-duplication side: do not return an item that may already be paid.
                 credited = true;
-                logError(
-                    "ProjectE EMC commit state is unknown after an exception; "
-                        + "the item remains consumed to prevent duplicate EMC.",
-                    readError
-                );
+                logError("ProjectE EMC commit state is unknown; the item remains consumed to prevent duplication.",
+                    readError);
             }
             if (!credited) {
-                logError("ProjectE rejected the EMC credit; restoring the SSN stock.", setError);
+                logError("ProjectE rejected the direct EMC credit.", setError);
             }
         }
 
         if (!credited) {
-            boolean knowledgeWasRolledBack = !learnedHere || rollbackKnowledge(provider, template);
-            boolean temporaryOwnershipRestored = promotionState <= 0
-                || NetworkTransmutationEvents.restoreTemporaryKnowledge(player, template);
-            if (knowledgeWasRolledBack || (promotionState > 0 && temporaryOwnershipRestored)) {
-                restoreUnexpectedExtraction(master, player, extracted);
-            } else {
-                logError(
-                    "ProjectE rejected the EMC credit, and knowledge rollback plus temporary ownership "
-                        + "recovery both failed; the item remains consumed to avoid free knowledge.",
-                    null
-                );
+            boolean knowledgeRecovered = recoverKnowledgeAfterFailedCredit(
+                player, provider, template, learnedHere, promotionState
+            );
+            if (knowledgeRecovered) {
+                return submittedCount;
             }
-            return remaining;
+            logError("ProjectE rejected EMC and knowledge ownership could not be recovered; "
+                + "consuming the item to avoid free knowledge.", null);
+            return 0;
         }
 
-        // Once server EMC is committed, a sync failure must not restore the item.
         try {
             provider.sync(player);
         } catch (RuntimeException syncError) {
-            logError(
-                "EMC was credited on the server, but ProjectE could not sync the player's client balance.",
-                syncError
-            );
+            logError("EMC was credited on the server, but ProjectE could not sync the player's client balance.",
+                syncError);
         }
 
-        return remaining;
+        if (ProjectEStorageBridge.LOGGER != null) {
+            ProjectEStorageBridge.LOGGER.info(
+                "Direct SSN-to-EMC conversion completed: {} x {} at {} EMC each ({} EMC total).",
+                submittedCount, template, unitSellValue, emcAfter - balanceAtCredit
+            );
+        }
+        return 0;
+    }
+
+    private static boolean recoverKnowledgeAfterFailedCredit(EntityPlayerMP player,
+                                                               IKnowledgeProvider provider,
+                                                               ItemStack template,
+                                                               boolean learnedHere,
+                                                               int promotionState) {
+        if (promotionState > 0) {
+            // A table-temporary entry was removed from its cleanup ledger. Restore
+            // that ownership before returning the deposited item to the cursor.
+            return NetworkTransmutationEvents.restoreTemporaryKnowledge(player, template);
+        }
+        if (learnedHere) {
+            return rollbackKnowledge(provider, template);
+        }
+        // Knowledge was already permanent and was not changed by this conversion.
+        return true;
     }
 
     /**
