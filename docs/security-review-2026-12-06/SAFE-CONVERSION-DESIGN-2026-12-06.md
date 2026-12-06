@@ -1,3 +1,5 @@
+> **Nota histórica (2026-12-06):** este documento descreve a proposta de segurança anterior à ativação da conversão manual e reflete o HEAD `b122601a3ad921d54f5423c9a433e05385fc52bc`. Ele não descreve o estado atual do código. A partir dos commits `c4a5895`, `9014f6b` e `710e0af`, a conversão manual por cursor/shift-click foi habilitada e os eventos de conhecimento foram registrados. No HEAD posterior `a8d21e9`, consulte o `README.md` da raiz para o comportamento atual. Os riscos de não atomicidade, recuperação incompleta e necessidade de teste em mundo isolado descritos abaixo continuam relevantes.
+
 # Projeto de integração segura para conversão SSN → ProjectE (proposta, não ativada)
 
 ## Estado e escopo

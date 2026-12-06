@@ -84,6 +84,7 @@ jobs:
                   "com/mikael8367/projectestoragebridge/coremod/InsertMessageTransformer.class",
                   "com/mikael8367/projectestoragebridge/block/TileGreenStorageCable.class",
                   "com/mikael8367/projectestoragebridge/integration/ManualNetworkEmcHooks.class",
+                  "com/mikael8367/projectestoragebridge/integration/NetworkTransmutationEvents.class",
                   "com/mikael8367/projectestoragebridge/integration/VirtualKnowledgeNetworkHooks.class",
                   "com/mikael8367/projectestoragebridge/integration/VirtualKnowledgeStackList.class",
                   "com/mikael8367/projectestoragebridge/integration/VirtualKnowledgeStackMath.class",
@@ -107,7 +108,7 @@ jobs:
         run: |
           JAR="$(find build/libs -maxdepth 1 -type f -name '*.jar' -print -quit)"
           echo "## ProjectE virtual-stock Forge mod JAR" >> "$GITHUB_STEP_SUMMARY"
-          echo "- ProjectE virtual stock is enabled for bridge-cable networks; manual item-to-EMC conversion remains disabled." >> "$GITHUB_STEP_SUMMARY"
+          echo "- ProjectE virtual stock is enabled for bridge-cable networks; manual item-to-EMC conversion is enabled for player cursor and shift-click deposits only." >> "$GITHUB_STEP_SUMMARY"
           echo "- File: $(basename "$JAR")" >> "$GITHUB_STEP_SUMMARY"
           echo "- Minecraft: 1.12.2" >> "$GITHUB_STEP_SUMMARY"
           echo "- Forge: 14.23.5.2860" >> "$GITHUB_STEP_SUMMARY"

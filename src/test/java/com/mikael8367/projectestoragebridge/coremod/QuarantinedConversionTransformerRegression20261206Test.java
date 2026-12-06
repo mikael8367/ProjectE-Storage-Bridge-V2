@@ -49,7 +49,7 @@ public class QuarantinedConversionTransformerRegression20261206Test {
     }
 
     @Test
-    public void automatedUpdateImportsRemainsUnchangedWhileConversionIsQuarantined() throws Exception {
+    public void automatedUpdateImportsRemainsUnchangedWhileManualPlayerConversionIsEnabled() throws Exception {
         byte[] original = syntheticUpdateImportsWithoutOwner();
         InsertMessageTransformer transformer = new InsertMessageTransformer();
         byte[] transformed = transform(transformer, TILE_MASTER, original);

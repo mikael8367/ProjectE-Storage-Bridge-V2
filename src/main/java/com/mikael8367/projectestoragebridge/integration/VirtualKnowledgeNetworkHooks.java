@@ -25,7 +25,8 @@ import java.util.UUID;
  *
  * Physical SSN stock always has priority. Virtual withdrawals use ProjectE's
  * TransmutationInventory.removeEmc so Klein Stars and the provider balance follow
- * the same accounting path as the native transmutation table.
+ * the same accounting path as the native transmutation table. Manual item-to-EMC
+ * conversion is handled by ManualNetworkEmcHooks for player cursor/shift-click deposits.
  */
 public final class VirtualKnowledgeNetworkHooks {
 

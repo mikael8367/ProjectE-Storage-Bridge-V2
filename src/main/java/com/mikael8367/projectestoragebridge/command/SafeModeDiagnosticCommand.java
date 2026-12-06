@@ -50,11 +50,15 @@ public final class SafeModeDiagnosticCommand extends CommandBase {
     private static void sendStatus(EntityPlayerMP player) {
         player.sendMessage(new TextComponentString("[PSB] Relatório de diagnóstico: somente leitura."));
         player.sendMessage(new TextComponentString(
-            "[PSB] Nesta versão, os ganchos de conversão, retirada virtual e eventos de conhecimento não são registrados. As conversões da ponte estão pausadas."));
+            "[PSB] Configuração do build: estoque virtual ProjectE e conversão manual por cursor/shift-click em redes SSN com cabo verde."));
         player.sendMessage(new TextComponentString(
-            "[PSB] Consultas limitadas ao jogador que executou o comando; não aceita alvo de outro jogador."));
+            "[PSB] Importações automáticas da SSN não são convertidas em EMC."));
         player.sendMessage(new TextComponentString(
-            "[PSB] O relatório não verifica nem altera o estado global dos ganchos de transação do mod."));
+            "[PSB] Este comando não confirma se o coremod foi carregado pelo launcher; confira as mensagens do coremod no log."));
+        player.sendMessage(new TextComponentString(
+            "[PSB] SSN e ProjectE não compartilham uma transação atômica. Faça backup antes de testar."));
+        player.sendMessage(new TextComponentString(
+            "[PSB] Diagnóstico somente leitura; não consulta nem altera o estado global de inventários ou EMC."));
     }
 
     private static void sendLedger(EntityPlayerMP player) {

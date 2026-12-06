@@ -155,7 +155,8 @@ public class TileGreenStorageCable extends TileConnectable implements ITickable 
      * Candidate owner among the positions SSN reports, not proof of ownership of
      * the entire network: SSN may omit unloaded or uncached positions. Do not use
      * this result to authorize conversion unless network completeness is proven.
-     * Ambiguity, unloaded listed members or errors return null. Conversion remains disabled.
+     * Ambiguity, unloaded listed members or errors return null. Manual EMC conversion
+     * credits the player who performs the insertion and does not use this candidate owner.
      */
     public static UUID getUniqueNetworkBridgeOwner(TileMaster master) {
         try {
