@@ -21,7 +21,7 @@ public final class ClientModelRegistryHandler {
         ModelLoader.setCustomModelResourceLocation(
             cableItem,
             0,
-            new ModelResourceLocation(ModInfo.MOD_ID + ":green_storage_cable", "inventory")
+            new ModelResourceLocation(ModInfo.MOD_ID + ":green_storage_cable_inventory", "inventory")
         );
     }
 }
