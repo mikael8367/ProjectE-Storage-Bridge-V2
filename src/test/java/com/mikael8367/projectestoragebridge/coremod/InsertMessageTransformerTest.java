@@ -53,13 +53,33 @@ public class InsertMessageTransformerTest {
         int append = 0;
         int resolve = 0;
         boolean masterArgumentPresent = false;
+        int lastPhysicalRequestIndex = -1;
+        int resolveIndex = -1;
+        int finalEmptyCheckIndex = -1;
+        int refreshListIndex = -1;
         for (Object methodObject : node.methods) {
             MethodNode method = (MethodNode) methodObject;
-            for (AbstractInsnNode instruction : method.instructions.toArray()) {
+            AbstractInsnNode[] instructions = method.instructions.toArray();
+            for (int index = 0; index < instructions.length; index++) {
+                AbstractInsnNode instruction = instructions[index];
                 if (instruction instanceof MethodInsnNode) {
                     MethodInsnNode call = (MethodInsnNode) instruction;
+                    if (TILE_MASTER.equals(call.owner) && "request".equals(call.name)) {
+                        lastPhysicalRequestIndex = index;
+                    }
+                    if (TILE_MASTER.equals(call.owner) && "getStacks".equals(call.name)) {
+                        refreshListIndex = index;
+                    }
+                    if ("net/minecraft/item/ItemStack".equals(call.owner)
+                        && "isEmpty".equals(call.name) && "()Z".equals(call.desc)
+                        && (refreshListIndex < 0 || index < refreshListIndex)) {
+                        finalEmptyCheckIndex = index;
+                    }
                     if (VIRTUAL_HOOK_OWNER.equals(call.owner) && "appendKnownStacks".equals(call.name)) append++;
-                    if (VIRTUAL_HOOK_OWNER.equals(call.owner) && "resolveVirtualRequest".equals(call.name)) resolve++;
+                    if (VIRTUAL_HOOK_OWNER.equals(call.owner) && "resolveVirtualRequest".equals(call.name)) {
+                        resolve++;
+                        resolveIndex = index;
+                    }
                     if (VIRTUAL_HOOK_OWNER.equals(call.owner)
                         && "appendKnownStacks".equals(call.name)
                         && call.desc.contains("Lmrriegel/storagenetwork/block/master/TileMaster;")) {
@@ -71,6 +91,12 @@ public class InsertMessageTransformerTest {
         assertEquals(1, append);
         assertEquals(1, resolve);
         org.junit.Assert.assertTrue("virtual stock hook must be scoped to the active SSN master", masterArgumentPresent);
+        org.junit.Assert.assertTrue("resolver must run after both physical request attempts",
+            lastPhysicalRequestIndex < resolveIndex);
+        org.junit.Assert.assertTrue("resolver must run before the final SSN delivery check",
+            resolveIndex < finalEmptyCheckIndex);
+        org.junit.Assert.assertTrue("resolver must run before the network refresh list is built",
+            finalEmptyCheckIndex < refreshListIndex);
     }
 
     @Test
