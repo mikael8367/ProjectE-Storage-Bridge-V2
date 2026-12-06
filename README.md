@@ -52,14 +52,14 @@ Os itens virtuais não são armazenados em baús nem em inventários do SSN. Ele
 
 **Habilitado para depósitos manuais.** Quando o jogador insere itens pelo cursor ou por shift-click em uma rede SSN conectada ao cabo verde:
 
-- o mod simula a inserção e identifica a quantidade que a SSN aceitaria;
-- confere o estoque correspondente antes e depois da inserção;
-- solicita a retirada da mesma quantidade e valida item, variante, NBT e quantidade retornados;
-- adiciona o item ao conhecimento permanente da Mesa de Transmutação do jogador;
+- itens com valor de venda positivo no ProjectE seguem por uma conversão direta: não precisam ocupar espaço físico na SSN, nem ser inseridos e extraídos de um inventário;
+- o mod valida o valor de EMC e a capacidade de cálculo antes de alterar o conhecimento ou o saldo;
+- adiciona ao conhecimento permanente da Mesa de Transmutação o item que ainda não era conhecido;
 - calcula o crédito pelo valor de venda retornado pela API do ProjectE e credita o EMC ao jogador que fez a inserção;
-- sincroniza o saldo com o cliente depois da confirmação do crédito.
+- confirma o saldo no servidor e sincroniza o resultado com o cliente;
+- a simulação do SSN informa que a pilha inteira será aceita quando a conversão direta estiver disponível.
 
-Itens sem valor de venda positivo no ProjectE, redes sem cabo verde e operações de automação da SSN seguem o armazenamento normal. A conversão não cria EMC quando a simulação, a contagem do estoque, a extração, o registro de conhecimento ou a verificação do saldo falha. Em estados ambíguos, o código prioriza não devolver um item que possa já ter sido pago, e registra o problema no log.
+Itens sem valor de venda positivo no ProjectE, redes sem cabo verde e operações de automação da SSN seguem o armazenamento físico normal. Se o registro de conhecimento ou o crédito falhar, o código tenta reverter a alteração antes de devolver o item; quando não consegue confirmar a reversão, prioriza evitar EMC/conhecimento gratuito e registra o problema no log.
 
 **Limite importante:** SSN e ProjectE não oferecem uma transação atômica compartilhada. Uma queda abrupta do servidor exatamente entre a retirada do item, a gravação do conhecimento e o crédito pode deixar uma operação incompleta. Faça backup do mundo antes do primeiro teste e confira inventário, conhecimento e EMC após testar. A implementação tem verificações e rotinas de reconciliação, mas não deve ser considerada à prova de falhas até passar por testes reais no jogo com as versões fixadas.
 
