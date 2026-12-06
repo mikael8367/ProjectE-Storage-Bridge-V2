@@ -119,10 +119,10 @@ public class TileGreenStorageCable extends TileConnectable implements ITickable 
 
             TileMaster master = masterPos.getTileEntity(TileMaster.class);
             if (master != null) {
-                Set<DimPos> activeConnectables = master.getConnectablePositions();
-                if (activeConnectables != null && activeConnectables.contains(connectable.getPos())) {
-                    master.refreshNetwork();
-                }
+                // A newly placed cable is not in the cached connectable set until
+                // this refresh runs. Requiring membership here deadlocks discovery
+                // for stale or incomplete networks.
+                master.refreshNetwork();
             }
         }
     }
