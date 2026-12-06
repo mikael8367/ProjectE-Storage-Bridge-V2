@@ -1,6 +1,6 @@
 # ProjectE Storage Bridge
 
-> **Estado atual:** o estoque virtual do ProjectE está habilitado somente em redes SSN que contenham o cabo verde. A retirada virtual usa o débito de EMC do ProjectE. A conversão de itens inseridos manualmente em EMC continua desativada. O funcionamento precisa ser confirmado no Minecraft 1.12.2 com Forge 14.23.5.2860, ProjectE 1.12.2-PE1.4.1 e Simple Storage Network 2.0.1; build e testes automatizados não substituem esse teste em jogo.
+> **Estado atual:** o estoque virtual e a conversão manual de itens em EMC estão habilitados somente nas redes SSN que contenham o cabo verde. A conversão é limitada às inserções feitas pelo jogador com cursor ou shift-click; importações automáticas da SSN não são convertidas. O funcionamento precisa ser confirmado no Minecraft 1.12.2 com Forge 14.23.5.2860, ProjectE 1.12.2-PE1.4.1 e Simple Storage Network 2.0.1; build e testes automatizados não substituem esse teste em jogo.
 >
 > Antes de testar, faça uma cópia do mundo. Não considere a integração validada até confirmar no jogo a listagem, a retirada e o saldo de EMC.
 
@@ -32,7 +32,7 @@ O ProjectE registra **1.168 EMC** para o cabo, equivalente à soma dos valores p
 
 O cabo verde funciona como um nó conectável da Simple Storage Network. Ele não possui inventário, GUI nem tela própria ao ser clicado.
 
-Cada cabo colocado por um jogador real no servidor grava no tile entity o UUID de quem o colocou. A atribuição não aceita dados de proprietário vindos do NBT do item; a colocação por fake players, jogadores fora do servidor, ou dados antigos sem UUID deixa o cabo sem dono. O UUID persiste no NBT do tile no mundo, mas não é gravado no item ao quebrar o bloco, então uma recolocação tem novo dono. Não há migração automática para cabos antigos. O resolvedor considera somente as posições informadas pela SSN: cabo sem dono, donos diferentes, posição listada descarregada ou erro produzem nenhum dono. Ele não comprova que a lista esteja completa e não deve autorizar conversão sem essa comprovação. Isso não habilita conversão automática nem manual em EMC.
+Cada cabo colocado por um jogador real no servidor grava no tile entity o UUID de quem o colocou. A atribuição não aceita dados de proprietário vindos do NBT do item; a colocação por fake players, jogadores fora do servidor, ou dados antigos sem UUID deixa o cabo sem dono. O UUID persiste no NBT do tile no mundo, mas não é gravado no item ao quebrar o bloco, então uma recolocação tem novo dono. Não há migração automática para cabos antigos. O resolvedor considera somente as posições informadas pela SSN: cabo sem dono, donos diferentes, posição listada descarregada ou erro produzem nenhum dono. Ele não comprova que a lista esteja completa e não é usado para autorizar a conversão manual. A conversão verifica separadamente se a rede SSN contém ao menos um cabo verde e credita o EMC ao jogador que realizou a inserção.
 
 ### Itens conhecidos do ProjectE no terminal SSN
 
@@ -50,15 +50,25 @@ Os itens virtuais não são armazenados em baús nem em inventários do SSN. Ele
 
 ### EMC ao inserir itens manualmente
 
-**Desativado no build atual.** A conversão manual em EMC permanece desativada. As inserções por cursor e shift-click seguem diretamente o caminho nativo da Simple Storage Network, sem o wrapper da integração. A recusa ou aceitação parcial depende do comportamento da rede e dos armazenamentos conectados.
+**Habilitado para depósitos manuais.** Quando o jogador insere itens pelo cursor ou por shift-click em uma rede SSN conectada ao cabo verde:
 
-A conversão só deve ser habilitada após existir e ser validado um protocolo transacional contra duplicação e perda. Se o saldo após uma tentativa de retirada for incerto ou diferente do esperado, o mod não entrega o complemento virtual nem faz estorno automático: confira o log e o saldo antes de repetir. Isso evita um estorno especulativo, mas pode deixar EMC pendente de recuperação manual. A retirada virtual delega a entrega à SSN uma única vez; falhas após o débito de EMC, inclusive interrupções ou falhas na entrega por outros mods, ainda não têm recuperação transacional garantida. Faça backup antes de testar em jogo e confira os inventários e EMC se ocorrer uma falha.
+- o mod simula a inserção e identifica a quantidade que a SSN aceitaria;
+- confere o estoque correspondente antes e depois da inserção;
+- solicita a retirada da mesma quantidade e valida item, variante, NBT e quantidade retornados;
+- adiciona o item ao conhecimento permanente da Mesa de Transmutação do jogador;
+- calcula o crédito pelo valor de venda retornado pela API do ProjectE e credita o EMC ao jogador que fez a inserção;
+- sincroniza o saldo com o cliente depois da confirmação do crédito.
+
+Itens sem valor de venda positivo no ProjectE, redes sem cabo verde e operações de automação da SSN seguem o armazenamento normal. A conversão não cria EMC quando a simulação, a contagem do estoque, a extração, o registro de conhecimento ou a verificação do saldo falha. Em estados ambíguos, o código prioriza não devolver um item que possa já ter sido pago, e registra o problema no log.
+
+**Limite importante:** SSN e ProjectE não oferecem uma transação atômica compartilhada. Uma queda abrupta do servidor exatamente entre a retirada do item, a gravação do conhecimento e o crédito pode deixar uma operação incompleta. Faça backup do mundo antes do primeiro teste e confira inventário, conhecimento e EMC após testar. A implementação tem verificações e rotinas de reconciliação, mas não deve ser considerada à prova de falhas até passar por testes reais no jogo com as versões fixadas.
 
 ### Mesa de Transmutação
 
 Quando a Mesa de Transmutação do ProjectE é aberta ao lado de um cabo conectado à rede:
 
 - os itens armazenados na rede que possuem EMC válido são adicionados temporariamente ao conhecimento de transmutação do jogador;
+- itens convertidos por depósitos manuais bem-sucedidos têm seu conhecimento promovido a permanente, para não serem removidos ao fechar a Mesa;
 - a lista é apresentada pela interface original do ProjectE;
 - ao fechar a Mesa, os conhecimentos temporários adicionados por essa conexão são removidos;
 - conhecimentos permanentes do jogador não são removidos pela limpeza da sessão.
