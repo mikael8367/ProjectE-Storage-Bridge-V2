@@ -485,7 +485,7 @@ public class NetworkTransmutationEvents {
 
         // A stale in-memory session can survive an abnormal integrated-server stop
         // in the same client JVM. Merge it into the persisted ledger before cleanup.
-        TransmutationSession staleSession = sessions.remove(playerId);
+        TransmutationSession staleSession = sessions.get(playerId);
         if (staleSession != null) {
             try {
                 List<ItemStack> recoveryLedger = readPersistedTemporaryKnowledge(player);
@@ -495,7 +495,11 @@ public class NetworkTransmutationEvents {
                         recoveryLedger.add(stack.copy());
                     }
                 }
+                // Persist the merged ledger before releasing the in-memory session.
                 savePersistedTemporaryKnowledge(player, recoveryLedger);
+                if (sessions.get(playerId) == staleSession) {
+                    sessions.remove(playerId);
+                }
             } catch (RuntimeException ledgerError) {
                 ProjectEStorageBridge.LOGGER.error(
                     "Could not merge a stale temporary knowledge session for player {}.",
@@ -506,7 +510,15 @@ public class NetworkTransmutationEvents {
             }
         }
 
-        removePersistedTemporaryKnowledge(player, true);
+        try {
+            removePersistedTemporaryKnowledge(player, true);
+        } catch (RuntimeException cleanupError) {
+            ProjectEStorageBridge.LOGGER.error(
+                "Could not clean temporary ProjectE knowledge on login for player {}; retry scheduled.",
+                playerId, cleanupError
+            );
+            scheduleCleanupRetry(playerId, player.world.getTotalWorldTime());
+        }
     }
 
     private void scheduleCleanupRetry(UUID playerId, long now) {
