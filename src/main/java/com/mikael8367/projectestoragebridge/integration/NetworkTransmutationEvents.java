@@ -358,7 +358,29 @@ public class NetworkTransmutationEvents {
         }
 
         EntityPlayer player = event.player;
-        TransmutationSession session = sessions.get(player.getUniqueID());
+        UUID playerId = player.getUniqueID();
+        TransmutationSession session = sessions.get(playerId);
+
+        if (session != null && session.player != player) {
+            // 1.12.2 can replace the EntityPlayer instance during death/respawn or
+            // dimension travel. Detect the replacement by UUID on the next server
+            // tick, move the recovery ledger to the new entity, then clean the old
+            // session's temporary entries from the new ProjectE capability.
+            try {
+                savePersistedTemporaryKnowledge(player, session.addedKnowledge);
+                sessions.remove(playerId);
+                cleanupRetryAt.remove(playerId);
+                removeTemporaryKnowledge(player, session.addedKnowledge, true);
+            } catch (RuntimeException transferError) {
+                ProjectEStorageBridge.LOGGER.error(
+                    "Could not transfer temporary knowledge ownership to replacement player entity {}.",
+                    playerId, transferError
+                );
+                scheduleCleanupRetry(playerId, player.world.getTotalWorldTime());
+            }
+            return;
+        }
+
         if (session == null) {
             UUID playerId = player.getUniqueID();
             final boolean hasLedger;
