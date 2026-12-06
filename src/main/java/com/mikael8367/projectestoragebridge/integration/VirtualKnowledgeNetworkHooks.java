@@ -1,0 +1,191 @@
+package com.mikael8367.projectestoragebridge.integration;
+
+import com.mikael8367.projectestoragebridge.ProjectEStorageBridge;
+import moze_intel.projecte.api.ProjectEAPI;
+import moze_intel.projecte.api.capabilities.IKnowledgeProvider;
+import moze_intel.projecte.gameObjs.container.inventory.TransmutationInventory;
+import moze_intel.projecte.utils.EMCHelper;
+import moze_intel.projecte.utils.ItemHelper;
+import mrriegel.storagenetwork.block.master.TileMaster;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.item.ItemStack;
+import net.minecraftforge.items.ItemHandlerHelper;
+
+import java.util.List;
+
+/**
+ * Exposes a player's persistent ProjectE knowledge as virtual SSN stock.
+ *
+ * Physical SSN stock always has priority. Virtual withdrawals use ProjectE's
+ * TransmutationInventory.removeEmc so Klein Stars and the provider balance follow
+ * the same accounting path as the native transmutation table.
+ */
+public final class VirtualKnowledgeNetworkHooks {
+
+    private VirtualKnowledgeNetworkHooks() {
+    }
+
+    /**
+     * Adds affordable learned items to the list sent to the SSN terminal.
+     * The returned list is the same mutable list supplied by SSN.
+     */
+    public static List<ItemStack> appendKnownStacks(List<ItemStack> networkStacks, EntityPlayerMP player) {
+        if (networkStacks == null || player == null || player.world == null || player.world.isRemote) {
+            return networkStacks;
+        }
+
+        try {
+            IKnowledgeProvider provider = player.getCapability(ProjectEAPI.KNOWLEDGE_CAPABILITY, null);
+            if (provider == null) {
+                return networkStacks;
+            }
+
+            TransmutationInventory transmutation = new TransmutationInventory(player);
+            long availableEmc = transmutation.getAvailableEMC();
+            if (availableEmc <= 0L) {
+                return networkStacks;
+            }
+
+            for (ItemStack known : provider.getKnowledge()) {
+                if (known == null || known.isEmpty()) {
+                    continue;
+                }
+
+                ItemStack virtualStack = ItemHelper.getNormalizedStack(known.copy());
+                if (virtualStack.isEmpty()) {
+                    continue;
+                }
+                virtualStack.setCount(1);
+
+                long unitEmc = EMCHelper.getEmcValue(virtualStack);
+                if (unitEmc <= 0L || unitEmc > availableEmc) {
+                    continue;
+                }
+
+                long affordable = availableEmc / unitEmc;
+                int virtualCount = (int) Math.min((long) virtualStack.getMaxStackSize(), affordable);
+                if (virtualCount <= 0) {
+                    continue;
+                }
+
+                ItemStack matchingPhysical = findEquivalent(networkStacks, virtualStack);
+                if (matchingPhysical != null) {
+                    long combined = (long) matchingPhysical.getCount() + virtualCount;
+                    matchingPhysical.setCount((int) Math.min(Integer.MAX_VALUE, combined));
+                } else {
+                    virtualStack.setCount(virtualCount);
+                    networkStacks.add(virtualStack);
+                }
+            }
+        } catch (RuntimeException error) {
+            logWarn("Could not append ProjectE knowledge to the SSN terminal; physical network contents remain available.", error);
+        }
+
+        return networkStacks;
+    }
+
+    /**
+     * Resolves an empty physical SSN request from the player's ProjectE knowledge.
+     * Returns EMPTY after shift-click delivery; otherwise returns the virtual stack
+     * for RequestMessage to place on the cursor.
+     */
+    public static ItemStack resolveVirtualRequest(ItemStack physicalResult,
+                                                   EntityPlayerMP player,
+                                                   ItemStack requested,
+                                                   int mouseButton,
+                                                   boolean ctrl,
+                                                   boolean shift) {
+        if (physicalResult == null || !physicalResult.isEmpty()
+            || player == null || player.world == null || player.world.isRemote
+            || requested == null || requested.isEmpty()) {
+            return physicalResult == null ? ItemStack.EMPTY : physicalResult;
+        }
+
+        try {
+            IKnowledgeProvider provider = player.getCapability(ProjectEAPI.KNOWLEDGE_CAPABILITY, null);
+            if (provider == null || !provider.hasKnowledge(requested)) {
+                return physicalResult;
+            }
+
+            ItemStack template = ItemHelper.getNormalizedStack(requested.copy());
+            if (template.isEmpty()) {
+                return physicalResult;
+            }
+            template.setCount(1);
+
+            long unitEmc = EMCHelper.getEmcValue(template);
+            if (unitEmc <= 0L) {
+                return physicalResult;
+            }
+
+            TransmutationInventory transmutation = new TransmutationInventory(player);
+            long availableBefore = transmutation.getAvailableEMC();
+            if (availableBefore < unitEmc) {
+                return physicalResult;
+            }
+
+            // SSN's native request rules: right-click and middle/ctrl request one;
+            // a normal left-click requests up to one stack.
+            int requestedCount = (ctrl || mouseButton == 1)
+                ? 1 : Math.max(1, template.getMaxStackSize());
+            int amount = (int) Math.min((long) requestedCount, availableBefore / unitEmc);
+            if (amount <= 0) {
+                return physicalResult;
+            }
+
+            long totalCost = Math.multiplyExact(unitEmc, (long) amount);
+            ItemStack result = template.copy();
+            result.setCount(amount);
+
+            // removeEmc handles ProjectE's provider EMC and Klein Star input slots.
+            transmutation.removeEmc(totalCost);
+            long availableAfter = transmutation.getAvailableEMC();
+            if (availableAfter != availableBefore - totalCost) {
+                // A concurrent/third-party balance mutation makes the debit ambiguous.
+                // Do not issue an item when the exact EMC charge cannot be confirmed.
+                logWarn("Virtual SSN withdrawal was cancelled because the ProjectE EMC delta was not exact.");
+                return ItemStack.EMPTY;
+            }
+
+            provider.sync(player);
+
+            if (shift) {
+                ItemHandlerHelper.giveItemToPlayer(player, result);
+                return ItemStack.EMPTY;
+            }
+            return result;
+        } catch (ArithmeticException overflow) {
+            logWarn("Virtual SSN withdrawal amount overflowed; no item was issued.", overflow);
+        } catch (RuntimeException error) {
+            logWarn("Virtual SSN withdrawal failed; no virtual item was issued.", error);
+        }
+
+        return physicalResult;
+    }
+
+    private static ItemStack findEquivalent(List<ItemStack> stacks, ItemStack candidate) {
+        for (ItemStack existing : stacks) {
+            if (existing != null && !existing.isEmpty()
+                && ItemHelper.basicAreStacksEqual(existing, candidate)) {
+                return existing;
+            }
+        }
+        return null;
+    }
+
+    private static void logWarn(String message) {
+        if (ProjectEStorageBridge.LOGGER != null) {
+            ProjectEStorageBridge.LOGGER.warn(message);
+        } else {
+            System.err.println("[ProjectE Storage Bridge] " + message);
+        }
+    }
+
+    private static void logWarn(String message, Throwable error) {
+        if (ProjectEStorageBridge.LOGGER != null) {
+            ProjectEStorageBridge.LOGGER.warn(message, error);
+        } else {
+            System.err.println("[ProjectE Storage Bridge] " + message + " " + error);
+        }
+    }
+}
