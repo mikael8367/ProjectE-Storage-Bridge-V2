@@ -244,9 +244,24 @@ public class NetworkTransmutationEvents {
 
             for (ItemStack transmutable : uniqueCandidates) {
                 session.pendingKnowledge = transmutable.copy();
-                boolean learned;
+                boolean learned = false;
                 try {
                     learned = provider.addKnowledge(transmutable.copy());
+                } catch (RuntimeException addError) {
+                    // A synchronous ProjectE knowledge listener may throw after
+                    // addKnowledge has already mutated the provider. Record ownership
+                    // before the outer rollback path runs, or the temporary entry leaks.
+                    try {
+                        if (provider.hasKnowledge(transmutable)) {
+                            recordTemporaryKnowledge(player, session, transmutable);
+                        }
+                    } catch (RuntimeException ledgerError) {
+                        ProjectEStorageBridge.LOGGER.error(
+                            "Could not record temporary knowledge after an addKnowledge listener failed.",
+                            ledgerError
+                        );
+                    }
+                    throw addError;
                 } finally {
                     session.pendingKnowledge = ItemStack.EMPTY;
                 }
