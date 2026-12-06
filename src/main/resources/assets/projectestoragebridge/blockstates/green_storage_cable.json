@@ -2,7 +2,7 @@
   "multipart": [
     {
       "apply": {
-        "model": "projectestoragebridge:block/green_storage_cable_core"
+        "model": "projectestoragebridge:green_storage_cable_core"
       }
     },
     {
@@ -10,7 +10,7 @@
         "down": "true"
       },
       "apply": {
-        "model": "projectestoragebridge:block/green_storage_cable_arm",
+        "model": "projectestoragebridge:green_storage_cable_arm",
         "x": 270
       }
     },
@@ -19,7 +19,7 @@
         "up": "true"
       },
       "apply": {
-        "model": "projectestoragebridge:block/green_storage_cable_arm",
+        "model": "projectestoragebridge:green_storage_cable_arm",
         "x": 90
       }
     },
@@ -28,7 +28,7 @@
         "north": "true"
       },
       "apply": {
-        "model": "projectestoragebridge:block/green_storage_cable_arm",
+        "model": "projectestoragebridge:green_storage_cable_arm",
         "y": 180
       }
     },
@@ -37,7 +37,7 @@
         "south": "true"
       },
       "apply": {
-        "model": "projectestoragebridge:block/green_storage_cable_arm"
+        "model": "projectestoragebridge:green_storage_cable_arm"
       }
     },
     {
@@ -45,7 +45,7 @@
         "west": "true"
       },
       "apply": {
-        "model": "projectestoragebridge:block/green_storage_cable_arm",
+        "model": "projectestoragebridge:green_storage_cable_arm",
         "y": 90
       }
     },
@@ -54,7 +54,7 @@
         "east": "true"
       },
       "apply": {
-        "model": "projectestoragebridge:block/green_storage_cable_arm",
+        "model": "projectestoragebridge:green_storage_cable_arm",
         "y": 270
       }
     }
