@@ -33,7 +33,7 @@ jobs:
       - name: Build and run tests
         run: gradle --no-daemon clean build
 
-      - name: Verify coremod packaging
+      - name: Verify experimental fail-closed packaging
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -71,13 +71,10 @@ jobs:
                       key, value = line.split(": ", 1)
                       attributes[key.strip().lower()] = value.strip()
 
-              expected = "com.mikael8367.projectestoragebridge.coremod.ProjectEStorageBridgeLoadingPlugin"
-              if attributes.get("fmlcoreplugin") != expected:
-                  raise SystemExit("FMLCorePlugin manifest entry is missing or incorrect: " + repr(raw_manifest))
-              if attributes.get("fmlcoreplugincontainsfmlmod", "").lower() != "true":
-                  raise SystemExit("FMLCorePluginContainsFMLMod marker is missing")
-              if attributes.get("forceloadasmod", "").lower() != "true":
-                  raise SystemExit("ForceLoadAsMod marker is missing")
+              # The experimental safety build deliberately does not register
+              # the legacy coremod. Never allow it to be silently re-enabled.
+              if "fmlcoreplugin" in attributes:
+                  raise SystemExit("Fail-closed build must not register FMLCorePlugin")
 
               required = [
                   "com/mikael8367/projectestoragebridge/coremod/ProjectEStorageBridgeLoadingPlugin.class",
@@ -99,14 +96,15 @@ jobs:
               if missing:
                   raise SystemExit("Coremod classes missing from JAR: " + ", ".join(missing))
 
-          print("Coremod manifest and classes verified.")
+          print("Experimental fail-closed manifest, metadata and classes verified.")
           PY
 
       - name: Publish build summary
         if: success()
         run: |
           JAR="$(find build/libs -maxdepth 1 -type f -name '*.jar' -print -quit)"
-          echo "## Forge mod JAR" >> "$GITHUB_STEP_SUMMARY"
+          echo "## Experimental fail-closed Forge mod JAR" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Conversions are disabled; not validated in Minecraft. Do not use on a main world." >> "$GITHUB_STEP_SUMMARY"
           echo "- File: $(basename "$JAR")" >> "$GITHUB_STEP_SUMMARY"
           echo "- Minecraft: 1.12.2" >> "$GITHUB_STEP_SUMMARY"
           echo "- Forge: 14.23.5.2860" >> "$GITHUB_STEP_SUMMARY"
