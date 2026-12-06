@@ -14,8 +14,8 @@ public final class ProjectEStorageBridgeLoadingPlugin implements IFMLLoadingPlug
 
     @Override
     public String[] getASMTransformerClass() {
-        // Required for ProjectE virtual stock in SSN RequestMessage.
-        // Manual item-to-EMC conversion remains independently disabled.
+        // Required for ProjectE virtual stock and guarded manual player deposits in SSN.
+        // The transformer targets only cursor and player-inventory shift-click insertion.
         return new String[] {
             "com.mikael8367.projectestoragebridge.coremod.InsertMessageTransformer"
         };
