@@ -433,12 +433,17 @@ public final class ManualNetworkEmcHooks {
         }
 
         final int submitted = stack.getCount();
-        final int stockBefore;
+        int stockBefore = -1;
         try {
             stockBefore = getExactStoredCount(master, matcher);
         } catch (RuntimeException countError) {
-            logError("Could not snapshot SSN stock; refusing an unmeasurable normal insertion.", countError);
-            return submitted;
+            // A diagnostic stock snapshot must never block SSN's ordinary insertion
+            // path. When the SSN API returns normally, its remainder is authoritative.
+            // The snapshot is needed only for exception recovery below.
+            logWarn(
+                "Could not snapshot SSN stock before a normal insertion; trying the native SSN insert without conversion.",
+                countError
+            );
         }
 
         int reportedRemaining = -1;
@@ -452,7 +457,18 @@ public final class ManualNetworkEmcHooks {
             }
             logWarn("SSN returned an invalid remainder during normal insertion.");
         } catch (RuntimeException insertError) {
-            logWarn("SSN normal insertion threw; measuring the accepted amount.", insertError);
+            logWarn("SSN normal insertion threw; measuring the accepted amount when possible.", insertError);
+        }
+
+        if (stockBefore < 0) {
+            // No baseline exists, so an exception after a possibly partial SSN insert
+            // cannot be reconciled safely. Keep the cursor stack rather than guessing.
+            logError(
+                "SSN normal insertion outcome is uncertain and no pre-insert stock snapshot exists; "
+                    + "the cursor stack was retained to avoid silently consuming it.",
+                null
+            );
+            return submitted;
         }
 
         final int stockAfter;
