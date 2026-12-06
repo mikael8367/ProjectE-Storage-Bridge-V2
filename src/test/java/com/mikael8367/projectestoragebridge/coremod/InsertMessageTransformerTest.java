@@ -108,6 +108,18 @@ public class InsertMessageTransformerTest {
     }
 
     @Test
+    public void failsClosedWhenCapturedPlayerFieldIsStatic() {
+        byte[] original = createCursorInsertClass(2, true);
+        byte[] transformed = new InsertMessageTransformer().transform(
+            CURSOR_TARGET.replace('/', '.'), CURSOR_TARGET.replace('/', '.'), original
+        );
+
+        // The injected GETFIELD assumes a per-handler capture. Using GETFIELD on
+        // a static field would produce invalid bytecode and can fail class loading.
+        assertSame(original, transformed);
+    }
+
+    @Test
     public void failsClosedWhenShiftClickHasUnexpectedNumberOfInsertions() {
         byte[] original = createShiftClickClass(2);
         byte[] transformed = new InsertMessageTransformer().transform(
@@ -185,10 +197,15 @@ public class InsertMessageTransformerTest {
     }
 
     private static byte[] createCursorInsertClass(int calls) {
+        return createCursorInsertClass(calls, false);
+    }
+
+    private static byte[] createCursorInsertClass(int calls, boolean staticPlayerField) {
         ClassWriter writer = new ClassWriter(0);
         writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC, CURSOR_TARGET, null, "java/lang/Object", null);
         writer.visitField(
-            Opcodes.ACC_PRIVATE | Opcodes.ACC_FINAL | Opcodes.ACC_SYNTHETIC,
+            Opcodes.ACC_PRIVATE | Opcodes.ACC_FINAL | Opcodes.ACC_SYNTHETIC
+                | (staticPlayerField ? Opcodes.ACC_STATIC : 0),
             "val$player",
             PLAYER_DESC,
             null,
