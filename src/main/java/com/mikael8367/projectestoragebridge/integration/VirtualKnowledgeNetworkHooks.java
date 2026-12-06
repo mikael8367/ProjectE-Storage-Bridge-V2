@@ -7,14 +7,12 @@ import moze_intel.projecte.api.item.IItemEmc;
 import moze_intel.projecte.gameObjs.container.inventory.TransmutationInventory;
 import moze_intel.projecte.utils.EMCHelper;
 import moze_intel.projecte.utils.ItemHelper;
-import mrriegel.storagenetwork.block.master.TileMaster;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.items.ItemHandlerHelper;
 import net.minecraftforge.items.IItemHandler;
 
 import java.math.BigInteger;
-
 import java.util.List;
 
 /**
@@ -67,12 +65,12 @@ public final class VirtualKnowledgeNetworkHooks {
                 }
 
                 long affordable = availableEmc / unitEmc;
-                int virtualCount = (int) Math.min((long) virtualStack.getMaxStackSize(), affordable);
+                int virtualCount = (int) Math.min((long) Integer.MAX_VALUE, affordable);
                 if (virtualCount <= 0) {
                     continue;
                 }
 
-                ItemStack matchingPhysical = findEquivalent(networkStacks, virtualStack);
+                ItemStack matchingPhysical = findStackable(networkStacks, virtualStack);
                 if (matchingPhysical != null) {
                     long combined = (long) matchingPhysical.getCount() + virtualCount;
                     matchingPhysical.setCount((int) Math.min(Integer.MAX_VALUE, combined));
@@ -99,8 +97,7 @@ public final class VirtualKnowledgeNetworkHooks {
                                                    int mouseButton,
                                                    boolean ctrl,
                                                    boolean shift) {
-        if (physicalResult == null || !physicalResult.isEmpty()
-            || player == null || player.world == null || player.world.isRemote
+        if (physicalResult == null || player == null || player.world == null || player.world.isRemote
             || requested == null || requested.isEmpty()) {
             return physicalResult == null ? ItemStack.EMPTY : physicalResult;
         }
@@ -117,6 +114,14 @@ public final class VirtualKnowledgeNetworkHooks {
             }
             template.setCount(1);
 
+            // SSN already extracted physical items before this hook. Only combine
+            // virtual units with an exactly stackable physical variant; do not mix
+            // different NBT variants just because ProjectE's knowledge ignores NBT.
+            if (!physicalResult.isEmpty()
+                && !ItemHandlerHelper.canItemStacksStack(physicalResult, template)) {
+                return physicalResult;
+            }
+
             long unitEmc = EMCHelper.getEmcValue(template);
             if (unitEmc <= 0L) {
                 return physicalResult;
@@ -129,18 +134,22 @@ public final class VirtualKnowledgeNetworkHooks {
                 return physicalResult;
             }
 
-            // SSN's native request rules: right-click and middle/ctrl request one;
-            // a normal left-click requests up to one stack.
-            int requestedCount = (ctrl || mouseButton == 1)
+            // SSN requests up to one stack on left-click. Right-click and
+            // middle/ctrl-click request one item. If SSN already supplied part
+            // of a left-click request from physical storage, the virtual stock
+            // fills only the remaining slots.
+            int requestedCount = (ctrl || mouseButton != 0)
                 ? 1 : Math.max(1, template.getMaxStackSize());
-            int amount = (int) Math.min((long) requestedCount, availableBefore / unitEmc);
+            int physicalCount = physicalResult.isEmpty() ? 0 : physicalResult.getCount();
+            int remainingRequest = Math.max(0, requestedCount - physicalCount);
+            int amount = (int) Math.min((long) remainingRequest, availableBefore / unitEmc);
             if (amount <= 0) {
                 return physicalResult;
             }
 
             long totalCost = Math.multiplyExact(unitEmc, (long) amount);
-            ItemStack result = template.copy();
-            result.setCount(amount);
+            ItemStack result = physicalResult.isEmpty() ? template.copy() : physicalResult.copy();
+            result.setCount(physicalCount + amount);
 
             // removeEmc handles ProjectE's provider EMC and Klein Star input slots.
             BigInteger expectedAfter = totalEmcBefore.subtract(BigInteger.valueOf(totalCost));
@@ -161,7 +170,7 @@ public final class VirtualKnowledgeNetworkHooks {
                         }
                     }
                     logWarn("Virtual SSN withdrawal aborted after an EMC debit exception.", debitError);
-                    return ItemStack.EMPTY;
+                    return physicalResult;
                 }
                 // ProjectE completed the exact debit before a third-party callback threw.
                 logWarn("ProjectE debited the exact EMC amount before a callback failed; completing item delivery.", debitError);
@@ -179,7 +188,7 @@ public final class VirtualKnowledgeNetworkHooks {
                     }
                 }
                 logWarn("Virtual SSN withdrawal was cancelled because the ProjectE EMC delta was not exact.");
-                return ItemStack.EMPTY;
+                return physicalResult;
             }
 
             try {
@@ -224,10 +233,10 @@ public final class VirtualKnowledgeNetworkHooks {
         return total;
     }
 
-    private static ItemStack findEquivalent(List<ItemStack> stacks, ItemStack candidate) {
+    private static ItemStack findStackable(List<ItemStack> stacks, ItemStack candidate) {
         for (ItemStack existing : stacks) {
             if (existing != null && !existing.isEmpty()
-                && ItemHelper.basicAreStacksEqual(existing, candidate)) {
+                && ItemHandlerHelper.canItemStacksStack(existing, candidate)) {
                 return existing;
             }
         }
