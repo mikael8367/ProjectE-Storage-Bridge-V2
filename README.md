@@ -2,9 +2,35 @@
 
 Mod para Minecraft **1.12.2**, baseado em **Minecraft Forge 14.23.5.2860** e **Java 8**.
 
+## Compatibilidade
+
+| Componente | Versão usada na compilação |
+|---|---|
+| Minecraft | 1.12.2 |
+| Forge | 14.23.5.2860 |
+| Java | 8 |
+| ProjectE | PE1.4.1 (CurseForge file ID 2702991) |
+| Simple Storage Network | 2.0.1 (CurseForge file ID 8444906) |
+
+**OptiFine HD U G5** é opcional e não é uma dependência do mod. A combinação completa precisa ser validada dentro do jogo com o launcher e os demais mods instalados.
+
 ## Integração
 
 O cabo verde funciona como um nó conectável da Simple Storage Network. Ele não possui inventário, GUI nem tela própria ao ser clicado.
+
+### Itens conhecidos do ProjectE no terminal SSN
+
+O terminal da Simple Storage Network também apresenta como estoque virtual os itens conhecidos pelo jogador na Mesa de Transmutação do ProjectE:
+
+- somente itens conhecidos com valor de EMC positivo são apresentados;
+- a quantidade virtual é calculada a partir do EMC disponível e do valor unitário do item;
+- o saldo não é reservado quando a lista é exibida; ele é verificado e debitado no servidor quando o jogador solicita o item;
+- o estoque físico é consultado primeiro; quando a retirada física não completa um clique esquerdo, a parte restante pode ser completada com estoque virtual, desde que seja exatamente a mesma variante de item/NBT;
+- clique direito e clique do meio mantêm a retirada conservadora de uma unidade para estoque virtual;
+- retiradas virtuais usam `TransmutationInventory.removeEmc` do ProjectE, que aplica as regras nativas do saldo e dos Klein Stars;
+- a lista é atualizada novamente depois da solicitação, recalculando o estoque virtual com o EMC restante.
+
+Os itens virtuais não são armazenados em baús nem em inventários do SSN. Eles são uma visualização da capacidade de transmutação do jogador. Não existe transferência de EMC ao abrir ou atualizar o terminal.
 
 ### EMC ao inserir itens manualmente
 
@@ -23,23 +49,20 @@ Quando a Mesa de Transmutação do ProjectE é aberta ao lado de um cabo conecta
 
 - os itens armazenados na rede que possuem EMC válido são adicionados temporariamente ao conhecimento de transmutação do jogador;
 - a lista é apresentada pela interface original do ProjectE;
-- itens convertidos pela inserção manual continuam aprendidos permanentemente na Mesa; ao retirar outros itens, o próprio slot de saída do ProjectE calcula e desconta o EMC;
-- itens que permaneceram na rede por automação continuam disponíveis como conhecimento temporário;
-- ao fechar a Mesa, os conhecimentos temporários adicionados por essa conexão são removidos.
+- ao fechar a Mesa, os conhecimentos temporários adicionados por essa conexão são removidos;
+- conhecimentos permanentes do jogador não são removidos pela limpeza da sessão.
 
-A conversão automática é executada no servidor e usa a mesma operação de valor de venda do ProjectE. Como a operação atravessa o inventário do SSN e a capability do ProjectE, ela não é uma transação atômica entre arquivos de salvamento: uma queda abrupta do servidor durante o pequeno intervalo entre retirar o item e confirmar o EMC ainda exige testes em jogo para validação completa.
-
-ProjectE e Simple Storage Network são dependências obrigatórias.
+A conversão automática de inserções e as retiradas virtuais são executadas no servidor. Ainda assim, as operações atravessam sistemas de inventário e a capability do ProjectE; uma queda abrupta do servidor entre operações exige validação em jogo e não deve ser descrita como uma transação de banco de dados atômica.
 
 ## Compilação
 
-O projeto usa ForgeGradle 3.x e Gradle 5.6.4 com Java 8. A build também executa testes automatizados do transformer e verifica se as classes e a entrada de coremod estão presentes no JAR.
+O projeto usa ForgeGradle 3.x e Gradle 5.6.4 com Java 8. A build executa testes automatizados do transformer contra as classes da dependência SSN, verifica idempotência da transformação e verifica se as classes e a entrada de coremod estão presentes no JAR.
 
 ```bash
 gradle --no-daemon clean build
 ```
 
-O arquivo JAR será gerado em `build/libs/`. O workflow do GitHub Actions compila em cada push na `main` e em pull requests direcionados à `main`.
+O arquivo JAR será gerado em `build/libs/`. O workflow do GitHub Actions compila em cada push na `main`, em pull requests direcionados à `main` e também permite execução manual.
 
 ## Regras do repositório
 
