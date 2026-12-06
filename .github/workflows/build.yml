@@ -72,6 +72,12 @@ jobs:
                   "com/mikael8367/projectestoragebridge/coremod/ProjectEStorageBridgeLoadingPlugin.class",
                   "com/mikael8367/projectestoragebridge/coremod/InsertMessageTransformer.class",
                   "com/mikael8367/projectestoragebridge/integration/ManualNetworkEmcHooks.class",
+                  "assets/projectestoragebridge/blockstates/green_storage_cable.json",
+                  "assets/projectestoragebridge/models/block/green_storage_cable_core.json",
+                  "assets/projectestoragebridge/models/block/green_storage_cable_arm.json",
+                  "assets/projectestoragebridge/models/item/green_storage_cable_inventory.json",
+                  "assets/projectestoragebridge/textures/blocks/green_storage_cable_end.png",
+                  "assets/projectestoragebridge/textures/blocks/green_storage_cable_side.png",
               ]
               names = set(jar.namelist())
               missing = [entry for entry in required if entry not in names]
