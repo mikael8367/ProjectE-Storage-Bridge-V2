@@ -8,8 +8,10 @@ import moze_intel.projecte.api.item.IItemEmc;
 import moze_intel.projecte.gameObjs.container.inventory.TransmutationInventory;
 import moze_intel.projecte.utils.EMCHelper;
 import moze_intel.projecte.utils.ItemHelper;
-import net.minecraft.entity.player.EntityPlayerMP;
+import mrriegel.storagenetwork.data.ItemStackMatcher;
 import mrriegel.storagenetwork.block.master.TileMaster;
+import mrriegel.storagenetwork.util.UtilTileEntity;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.items.ItemHandlerHelper;
 import net.minecraftforge.items.IItemHandler;
@@ -151,13 +153,32 @@ public final class VirtualKnowledgeNetworkHooks {
                 return physicalResult;
             }
 
-            // SSN requests up to one stack on left-click. Right-click and
-            // middle/ctrl-click request one item. If SSN already supplied part
-            // of a left-click request from physical storage, the virtual stock
-            // fills only the remaining slots.
-            int requestedCount = (ctrl || mouseButton != 0)
-                ? 1 : Math.max(1, template.getMaxStackSize());
             int physicalCount = physicalResult.isEmpty() ? 0 : physicalResult.getCount();
+            int requestedCount;
+            if (ctrl || mouseButton == UtilTileEntity.MOUSE_BTN_MIDDLE_CLICK) {
+                requestedCount = 1;
+            } else if (mouseButton == UtilTileEntity.MOUSE_BTN_LEFT) {
+                requestedCount = Math.max(1, template.getMaxStackSize());
+            } else if (mouseButton == UtilTileEntity.MOUSE_BTN_RIGHT) {
+                // SSN's native right-click uses half of its physical count. Since
+                // virtual stock is not stored in TileMaster, restore the physical
+                // amount already extracted and add the EMC-affordable virtual amount.
+                int physicalRemaining = master.getAmount(
+                    new ItemStackMatcher(template, true, false, true)
+                );
+                int physicalAvailable = VirtualKnowledgeStackMath.saturatedAdd(
+                    Math.max(0, physicalRemaining), physicalCount
+                );
+                int virtualAvailable = VirtualKnowledgeStackMath.affordableCount(
+                    availableBefore, unitEmc
+                );
+                requestedCount = VirtualKnowledgeStackMath.rightClickCount(
+                    template.getMaxStackSize(), physicalAvailable, virtualAvailable
+                );
+            } else {
+                requestedCount = 1;
+            }
+
             int amount = VirtualKnowledgeStackMath.topUpCount(
                 requestedCount, physicalCount, availableBefore, unitEmc
             );
