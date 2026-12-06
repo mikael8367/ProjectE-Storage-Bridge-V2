@@ -194,11 +194,13 @@ public final class ManualNetworkEmcHooks {
             return remaining;
         }
 
+        final long balanceAtCredit;
         final long emcAfter;
         try {
             // Read the balance again after extraction and knowledge events. This avoids
             // overwriting EMC changed by another synchronous handler.
-            emcAfter = EmcCreditMath.calculateAfter(provider.getEmc(), unitSellValue, inserted);
+            balanceAtCredit = provider.getEmc();
+            emcAfter = EmcCreditMath.calculateAfter(balanceAtCredit, unitSellValue, inserted);
         } catch (RuntimeException error) {
             if (learnedHere) {
                 rollbackKnowledge(provider, template);
@@ -214,11 +216,59 @@ public final class ManualNetworkEmcHooks {
         boolean credited;
         try {
             provider.setEmc(emcAfter);
-            credited = provider.getEmc() == emcAfter;
-        } catch (RuntimeException error) {
-            credited = safeReadEmc(provider, emcAfter);
+            try {
+                long observedBalance = provider.getEmc();
+                credited = observedBalance == emcAfter;
+
+                if (!credited && observedBalance != balanceAtCredit) {
+                    // The balance changed but does not equal our target. The setter or
+                    // another synchronous handler may have partially committed. Treat
+                    // this as committed rather than restoring the item and risking EMC
+                    // duplication.
+                    credited = true;
+                    logError(
+                        "ProjectE EMC balance changed to an unexpected value after credit; "
+                            + "the item will not be restored to avoid duplication.",
+                        null
+                    );
+                }
+            } catch (RuntimeException readError) {
+                // ProjectE's setter returned normally. If its follow-up read fails, the
+                // commit state is uncertain; do not restore the item and duplicate EMC.
+                credited = true;
+                logError(
+                    "ProjectE accepted the EMC setter but balance verification failed; "
+                        + "keeping the item consumed to avoid a duplicate credit.",
+                    readError
+                );
+            }
+        } catch (RuntimeException setError) {
+            try {
+                long observedBalance = provider.getEmc();
+                if (observedBalance == emcAfter) {
+                    credited = true;
+                } else if (observedBalance == balanceAtCredit) {
+                    credited = false;
+                } else {
+                    credited = true;
+                    logError(
+                        "ProjectE EMC setter threw after an unexpected balance change; "
+                            + "keeping the item consumed to avoid duplication.",
+                        setError
+                    );
+                }
+            } catch (RuntimeException readError) {
+                // Neither setter outcome nor balance can be confirmed. Prefer the
+                // no-duplication side: do not return an item that may already be paid.
+                credited = true;
+                logError(
+                    "ProjectE EMC commit state is unknown after an exception; "
+                        + "the item remains consumed to prevent duplicate EMC.",
+                    readError
+                );
+            }
             if (!credited) {
-                logError("ProjectE rejected the EMC credit; restoring the SSN stock.", error);
+                logError("ProjectE rejected the EMC credit; restoring the SSN stock.", setError);
             }
         }
 
