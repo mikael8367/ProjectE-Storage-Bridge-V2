@@ -162,43 +162,63 @@ public final class VirtualKnowledgeNetworkHooks {
             result.setCount(physicalCount + amount);
 
             // removeEmc handles ProjectE's provider EMC and Klein Star input slots.
-            BigInteger expectedAfter = totalEmcBefore.subtract(BigInteger.valueOf(totalCost));
+            RuntimeException debitError = null;
             try {
                 transmutation.removeEmc(totalCost);
-            } catch (RuntimeException debitError) {
-                BigInteger observedAfter = getRawAvailableEmc(provider);
-                if (!observedAfter.equals(expectedAfter)) {
-                    // If a partial debit is measurable, attempt to restore exactly the
-                    // amount removed. Never issue an item while the debit is uncertain.
-                    BigInteger removed = totalEmcBefore.subtract(observedAfter);
-                    if (removed.signum() > 0 && removed.compareTo(BigInteger.valueOf(Long.MAX_VALUE)) <= 0) {
-                        try {
-                            transmutation.addEmc(removed.longValue());
-                            provider.sync(player);
-                        } catch (RuntimeException refundError) {
-                            logWarn("Partial EMC debit could not be fully restored; inspect this player's EMC.", refundError);
-                        }
-                    }
-                    logWarn("Virtual SSN withdrawal aborted after an EMC debit exception.", debitError);
-                    return physicalResult;
-                }
-                // ProjectE completed the exact debit before a third-party callback threw.
-                logWarn("ProjectE debited the exact EMC amount before a callback failed; completing item delivery.", debitError);
+            } catch (RuntimeException error) {
+                // The call may throw before, during, or after mutating EMC. Measure
+                // the outcome once rather than assuming the debit did not happen.
+                debitError = error;
             }
 
-            BigInteger totalEmcAfter = getRawAvailableEmc(provider);
-            if (!totalEmcAfter.equals(expectedAfter)) {
-                BigInteger removed = totalEmcBefore.subtract(totalEmcAfter);
-                if (removed.signum() > 0 && removed.compareTo(BigInteger.valueOf(Long.MAX_VALUE)) <= 0) {
+            final BigInteger totalEmcAfter;
+            try {
+                totalEmcAfter = getRawAvailableEmc(provider);
+            } catch (RuntimeException readError) {
+                // An unreadable balance cannot prove whether a debit happened. Do not
+                // issue virtual items or guess a refund; log enough for reconciliation.
+                logWarn("Uncertain virtual withdrawal: cannot read EMC after debit attempt; player="
+                    + player.getName() + ", item=" + template + ", virtualCount=" + amount
+                    + ", expectedCost=" + totalCost + ", EMC before=" + totalEmcBefore
+                    + ". Inspect the player and storage before retrying.", readError);
+                if (debitError != null) {
+                    logWarn("The same virtual withdrawal's EMC debit call also failed.", debitError);
+                }
+                return physicalResult;
+            }
+
+            if (!VirtualDebitVerification.isExactDebit(totalEmcBefore, totalEmcAfter, totalCost)) {
+                long removed = VirtualDebitVerification.refundableDebit(totalEmcBefore, totalEmcAfter);
+                if (removed > 0L) {
                     try {
-                        transmutation.addEmc(removed.longValue());
-                        provider.sync(player);
+                        transmutation.addEmc(removed);
+                        BigInteger totalEmcRefunded = getRawAvailableEmc(provider);
+                        if (!totalEmcBefore.equals(totalEmcRefunded)) {
+                            logWarn("EMC refund did not restore the observed aggregate balance: player="
+                                + player.getName() + ", before=" + totalEmcBefore + ", after refund="
+                                + totalEmcRefunded + ". Manual inspection is required.");
+                        }
                     } catch (RuntimeException refundError) {
-                        logWarn("Could not restore an unexpected partial EMC debit; inspect this player's EMC.", refundError);
+                        logWarn("EMC refund outcome is uncertain; inspect player=" + player.getName()
+                            + ", EMC before=" + totalEmcBefore + ", observed after debit="
+                            + totalEmcAfter + ", attempted refund=" + removed + ".", refundError);
+                    }
+                    try {
+                        provider.sync(player);
+                    } catch (RuntimeException syncError) {
+                        logWarn("Could not sync the ProjectE balance after an attempted EMC refund.", syncError);
                     }
                 }
                 logWarn("Virtual SSN withdrawal was cancelled because the ProjectE EMC delta was not exact.");
+                if (debitError != null) {
+                    logWarn("The same virtual withdrawal's EMC debit call also failed.", debitError);
+                }
                 return physicalResult;
+            }
+            if (debitError != null) {
+                // The aggregate debit matches, although this cannot prove atomicity
+                // across the provider, Klein Stars, delivery, and third-party callbacks.
+                logWarn("ProjectE reported an exact aggregate EMC debit after its call threw; completing item delivery.", debitError);
             }
 
             try {
