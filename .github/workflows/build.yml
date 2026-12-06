@@ -44,6 +44,17 @@ jobs:
               raise SystemExit("Expected exactly one mod JAR, found: " + str(jars))
 
           with ZipFile(jars[0]) as jar:
+              import json
+              metadata = json.loads(jar.read("mcmod.info").decode("utf-8"))
+              if len(metadata) != 1:
+                  raise SystemExit("Expected exactly one mcmod.info entry")
+              if metadata[0].get("modid") != "projectestoragebridge":
+                  raise SystemExit("Unexpected modid in mcmod.info")
+              if metadata[0].get("version") != "1.2.1":
+                  raise SystemExit("Invalid or missing mcmod.info version: " + repr(metadata[0].get("version")))
+              if metadata[0].get("mcversion") != "1.12.2":
+                  raise SystemExit("Invalid Minecraft version in mcmod.info")
+
               raw_manifest = jar.read("META-INF/MANIFEST.MF").decode("utf-8")
               # Java manifests fold long attributes onto continuation lines
               # beginning with one space. Join each continuation to its header.
