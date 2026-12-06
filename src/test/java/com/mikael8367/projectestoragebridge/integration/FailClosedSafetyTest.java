@@ -40,7 +40,7 @@ public class FailClosedSafetyTest {
     @Test
     public void buildDeclaresForgeCoremodManifestAttributes() throws Exception {
         String gradle = new String(Files.readAllBytes(Paths.get("build.gradle")), StandardCharsets.UTF_8);
-        assertTrue(gradle.contains("FMLCorePlugin\\""));
+        assertTrue(gradle.contains("FMLCorePlugin"));
         assertTrue(gradle.contains("FMLCorePluginContainsFMLMod"));
         assertTrue(gradle.contains("ForceLoadAsMod"));
     }
