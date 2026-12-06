@@ -364,13 +364,20 @@ public class NetworkTransmutationEvents {
         if (session != null && session.player != player) {
             // 1.12.2 can replace the EntityPlayer instance during death/respawn or
             // dimension travel. Detect the replacement by UUID on the next server
-            // tick, move the recovery ledger to the new entity, then clean the old
-            // session's temporary entries from the new ProjectE capability.
+            // tick, merge both recovery ledgers, then clean the new ProjectE capability.
             try {
-                savePersistedTemporaryKnowledge(player, session.addedKnowledge);
+                List<ItemStack> recoveryLedger = readPersistedTemporaryKnowledge(player);
+                for (ItemStack stack : session.addedKnowledge) {
+                    if (stack != null && !stack.isEmpty()
+                        && !containsEquivalentKnowledge(recoveryLedger, stack)) {
+                        recoveryLedger.add(stack.copy());
+                    }
+                }
+
+                savePersistedTemporaryKnowledge(player, recoveryLedger);
                 sessions.remove(playerId);
                 cleanupRetryAt.remove(playerId);
-                removeTemporaryKnowledge(player, session.addedKnowledge, true);
+                removeTemporaryKnowledge(player, recoveryLedger, true);
             } catch (RuntimeException transferError) {
                 ProjectEStorageBridge.LOGGER.error(
                     "Could not transfer temporary knowledge ownership to replacement player entity {}.",
@@ -463,8 +470,34 @@ public class NetworkTransmutationEvents {
     
     @SubscribeEvent
     public void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
-        cleanupRetryAt.remove(event.player.getUniqueID());
-        removePersistedTemporaryKnowledge(event.player, true);
+        EntityPlayer player = event.player;
+        UUID playerId = player.getUniqueID();
+        cleanupRetryAt.remove(playerId);
+
+        // A stale in-memory session can survive an abnormal integrated-server stop
+        // in the same client JVM. Merge it into the persisted ledger before cleanup.
+        TransmutationSession staleSession = sessions.remove(playerId);
+        if (staleSession != null) {
+            try {
+                List<ItemStack> recoveryLedger = readPersistedTemporaryKnowledge(player);
+                for (ItemStack stack : staleSession.addedKnowledge) {
+                    if (stack != null && !stack.isEmpty()
+                        && !containsEquivalentKnowledge(recoveryLedger, stack)) {
+                        recoveryLedger.add(stack.copy());
+                    }
+                }
+                savePersistedTemporaryKnowledge(player, recoveryLedger);
+            } catch (RuntimeException ledgerError) {
+                ProjectEStorageBridge.LOGGER.error(
+                    "Could not merge a stale temporary knowledge session for player {}.",
+                    playerId, ledgerError
+                );
+                scheduleCleanupRetry(playerId, player.world.getTotalWorldTime());
+                return;
+            }
+        }
+
+        removePersistedTemporaryKnowledge(player, true);
     }
 
     private void scheduleCleanupRetry(UUID playerId, long now) {
