@@ -1,10 +1,8 @@
 # ProjectE Storage Bridge
 
-> **RASCUNHO EXPERIMENTAL EM MODO DE SEGURANÇA:** As conversões entre SSN e ProjectE, o estoque virtual e as sessões de conhecimento temporário da ponte estão pausados. O texto histórico de integração abaixo descreve o comportamento antigo, NÃO o deste rascunho. Os registros legados são preservados sem limpeza ou reconciliação automática. Não foi testado no Minecraft e não constitui garantia contra crashes, gravações separadas ou falhas dos outros mods. Não instalar em mundos importantes nem publicar como versão pronta.
+> **Estado atual:** o estoque virtual do ProjectE está habilitado somente em redes SSN que contenham o cabo verde. A retirada virtual usa o débito de EMC do ProjectE. A conversão de itens inseridos manualmente em EMC continua desativada. O funcionamento precisa ser confirmado no Minecraft 1.12.2 com Forge 14.23.5.2860, ProjectE 1.12.2-PE1.4.1 e Simple Storage Network 2.0.1; build e testes automatizados não substituem esse teste em jogo.
 >
-> Diagnósticos somente leitura, para o próprio jogador com permissão de operador: `/psb status` e `/psb ledger`. O ledger confere estrutura e tipos NBT, sem verificar se os IDs dos itens são válidos. Esses comandos não foram testados no jogo.
->
-> A compilação do código e os 39 testes automatizados passaram com Java 8 e Gradle 4.9. Isso não equivale a um teste do jogo ou a um build JAR validado. O coremod/transformer não é declarado no manifesto deste rascunho; instruções antigas que pressupõem o coremod ativo não se aplicam.
+> Antes de testar, faça uma cópia do mundo. Não considere a integração validada até confirmar no jogo a listagem, a retirada e o saldo de EMC.
 
 Mod para Minecraft **1.12.2**, baseado em **Minecraft Forge 14.23.5.2860** e **Java 8**.
 
