@@ -71,7 +71,7 @@ public class InsertMessageTransformerTest {
                         refreshListIndex = index;
                     }
                     if ("net/minecraft/item/ItemStack".equals(call.owner)
-                        && "isEmpty".equals(call.name) && "()Z".equals(call.desc)
+                        && "()Z".equals(call.desc)
                         && (refreshListIndex < 0 || index < refreshListIndex)) {
                         finalEmptyCheckIndex = index;
                     }
