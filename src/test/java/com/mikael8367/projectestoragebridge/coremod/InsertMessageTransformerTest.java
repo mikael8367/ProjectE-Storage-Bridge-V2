@@ -116,6 +116,94 @@ public class InsertMessageTransformerTest {
     }
 
     @Test
+    public void transformsAllPeriodicTerminalRefreshPathsFromPinnedSsnDependency() throws Exception {
+        String[] targets = {
+            "mrriegel/storagenetwork/block/request/ContainerRequest",
+            "mrriegel/storagenetwork/gui/fb/ContainerFastRequest",
+            "mrriegel/storagenetwork/item/remote/ContainerRemote",
+            "mrriegel/storagenetwork/gui/fb/ContainerFastRemote"
+        };
+
+        for (String target : targets) {
+            byte[] original = readDependencyClass(target + ".class");
+            InsertMessageTransformer transformer = new InsertMessageTransformer();
+            byte[] transformed = transformer.transform(
+                target.replace('/', '.'), target.replace('/', '.'), original
+            );
+
+            assertNotSame("Periodic terminal refresh must be patched for " + target, original, transformed);
+            assertPeriodicAppendHook(transformed, target);
+
+            byte[] transformedAgain = transformer.transform(
+                target.replace('/', '.'), target.replace('/', '.'), transformed
+            );
+            assertSame("Periodic refresh transformation must be idempotent for " + target,
+                transformed, transformedAgain);
+        }
+    }
+
+    private static void assertPeriodicAppendHook(byte[] bytes, String target) {
+        ClassNode node = new ClassNode();
+        new ClassReader(bytes).accept(node, 0);
+
+        int getStacks = 0;
+        int appendHooks = 0;
+        boolean hookUsesPlayerAndMaster = false;
+        boolean checkedPlayerCast = false;
+
+        for (Object methodObject : node.methods) {
+            MethodNode method = (MethodNode) methodObject;
+            if (!"(Lnet/minecraft/entity/player/EntityPlayer;)Z".equals(method.desc)) {
+                continue;
+            }
+
+            AbstractInsnNode[] instructions = method.instructions.toArray();
+            for (int index = 0; index < instructions.length; index++) {
+                AbstractInsnNode instruction = instructions[index];
+                if (!(instruction instanceof MethodInsnNode)) {
+                    continue;
+                }
+
+                MethodInsnNode call = (MethodInsnNode) instruction;
+                if (TILE_MASTER.equals(call.owner) && "getStacks".equals(call.name)) {
+                    getStacks++;
+                    int next = index + 1;
+                    while (next < instructions.length
+                        && (instructions[next].getType() == AbstractInsnNode.LABEL
+                            || instructions[next].getType() == AbstractInsnNode.LINE
+                            || instructions[next].getType() == AbstractInsnNode.FRAME)) {
+                        next++;
+                    }
+                    if (next + 3 < instructions.length
+                        && instructions[next] instanceof org.objectweb.asm.tree.VarInsnNode
+                        && instructions[next].getOpcode() == Opcodes.ALOAD
+                        && ((org.objectweb.asm.tree.VarInsnNode) instructions[next]).var == 1
+                        && instructions[next + 1] instanceof org.objectweb.asm.tree.TypeInsnNode
+                        && instructions[next + 1].getOpcode() == Opcodes.CHECKCAST
+                        && "net/minecraft/entity/player/EntityPlayerMP".equals(
+                            ((org.objectweb.asm.tree.TypeInsnNode) instructions[next + 1]).desc)
+                        && instructions[next + 2] instanceof org.objectweb.asm.tree.VarInsnNode
+                        && instructions[next + 2].getOpcode() == Opcodes.ALOAD) {
+                        checkedPlayerCast = true;
+                    }
+                }
+
+                if (VIRTUAL_HOOK_OWNER.equals(call.owner) && "appendKnownStacks".equals(call.name)) {
+                    appendHooks++;
+                    hookUsesPlayerAndMaster =
+                        call.desc.contains("Lnet/minecraft/entity/player/EntityPlayerMP;")
+                        && call.desc.contains("Lmrriegel/storagenetwork/block/master/TileMaster;");
+                }
+            }
+        }
+
+        assertEquals("Expected one periodic getStacks call for " + target, 1, getStacks);
+        assertEquals("Expected one periodic virtual-stock hook for " + target, 1, appendHooks);
+        org.junit.Assert.assertTrue("Hook must receive the server player and active master for " + target,
+            hookUsesPlayerAndMaster && checkedPlayerCast);
+    }
+
+    @Test
     public void transformsBothLeftAndRightClickInsertionPaths() {
         byte[] original = createCursorInsertClass(2);
         byte[] transformed = new InsertMessageTransformer().transform(
