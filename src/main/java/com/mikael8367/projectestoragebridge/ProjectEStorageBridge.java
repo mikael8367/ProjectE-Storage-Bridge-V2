@@ -1,12 +1,14 @@
 package com.mikael8367.projectestoragebridge;
 
 import com.mikael8367.projectestoragebridge.block.TileGreenStorageCable;
+import com.mikael8367.projectestoragebridge.integration.NetworkTransmutationEvents;
 import com.mikael8367.projectestoragebridge.registry.ModBlocks;
 import moze_intel.projecte.api.ProjectEAPI;
 import net.minecraft.init.Items;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
+import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.event.FMLInitializationEvent;
 import net.minecraftforge.fml.common.event.FMLPreInitializationEvent;
@@ -30,6 +32,7 @@ public class ProjectEStorageBridge {
     public static ProjectEStorageBridge INSTANCE;
 
     public static Logger LOGGER;
+    private NetworkTransmutationEvents transmutationEvents;
 
     @Mod.EventHandler
     public void preInit(FMLPreInitializationEvent event) {
@@ -40,8 +43,11 @@ public class ProjectEStorageBridge {
             new ResourceLocation(ModInfo.MOD_ID, "green_storage_cable")
         );
 
-        // Fail-closed: knowledge/conversion handlers are intentionally not registered.
-        // Existing player-persisted recovery ledgers are left untouched.
+        // Register the temporary knowledge lifecycle used by the native ProjectE table.
+        // Manual SSN deposits promote newly learned entries so table-close cleanup
+        // cannot erase knowledge that was paid for with EMC conversion.
+        transmutationEvents = new NetworkTransmutationEvents();
+        MinecraftForge.EVENT_BUS.register(transmutationEvents);
     }
 
     @Mod.EventHandler
