@@ -27,7 +27,7 @@ import org.apache.logging.log4j.Logger;
 )
 public class ProjectEStorageBridge {
 
-    private static final int GREEN_STORAGE_CABLE_EMC = 1168;
+    static final int GREEN_STORAGE_CABLE_EMC = 1160;
 
     @Mod.Instance(ModInfo.MOD_ID)
     public static ProjectEStorageBridge INSTANCE;

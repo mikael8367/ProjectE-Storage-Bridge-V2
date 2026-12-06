@@ -28,7 +28,7 @@ O cabo pode ser fabricado na bancada com a seguinte receita:
 - 2 redstones;
 - 1 corante verde (cactus green).
 
-O ProjectE registra **1.168 EMC** para o cabo, equivalente à soma dos valores padrão dos ingredientes: 4 × 256 + 2 × 64 + 16. Esse valor usa os valores padrão do ProjectE 1.12.2; pacotes que alterem o EMC dos ingredientes também podem alterar a equivalência econômica da receita.
+O ProjectE registra **1.160 EMC** para o cabo, igual ao custo dos ingredientes que o próprio ProjectE calculou no log desta instalação (4 barras de ferro, 2 redstones e 1 corante verde). O valor anterior de 1.168 EMC excedia esse custo em 8 EMC e gerava o aviso `EMC Exploit` durante o registro das receitas. Se um modpack alterar o EMC dos ingredientes, a equivalência também poderá mudar.
 
 O cabo verde funciona como um nó conectável da Simple Storage Network. Ele não possui inventário, GUI nem tela própria ao ser clicado.
 
