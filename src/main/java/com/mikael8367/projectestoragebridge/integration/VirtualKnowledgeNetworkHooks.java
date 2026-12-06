@@ -152,6 +152,24 @@ public final class VirtualKnowledgeNetworkHooks {
         }
     }
 
+
+    /**
+     * EMC values in ProjectE do not account for arbitrary NBT or serialized
+     * Forge capability payloads. Keep such stacks physical-only to prevent
+     * converting valuable container contents/data for the base item's EMC.
+     */
+    public static boolean isSafeVirtualTemplate(ItemStack stack) {
+        if (stack == null || stack.isEmpty() || stack.hasTagCompound()) {
+            return false;
+        }
+        try {
+            return !stack.serializeNBT().hasKey("ForgeCaps");
+        } catch (RuntimeException error) {
+            logWarn("Could not inspect item data before virtual EMC use; rejecting the template.", error);
+            return false;
+        }
+    }
+
     /**
      * Adds affordable learned items to the list sent to the SSN terminal.
      * The returned list is a defensive snapshot; storage-owned stacks are never mutated.
@@ -186,7 +204,7 @@ public final class VirtualKnowledgeNetworkHooks {
                 }
 
                 ItemStack virtualStack = ItemHelper.getNormalizedStack(known.copy());
-                if (virtualStack.isEmpty()) {
+                if (!isSafeVirtualTemplate(virtualStack)) {
                     continue;
                 }
                 virtualStack.setCount(1);
@@ -246,7 +264,7 @@ public final class VirtualKnowledgeNetworkHooks {
             // its authoritative learned list instead, so client NBT can never become
             // the template used to price or issue a virtual item.
             ItemStack template = VirtualTemplateMatcher.findExactMatch(requested, provider.getKnowledge());
-            if (template.isEmpty()) {
+            if (!isSafeVirtualTemplate(template)) {
                 return physicalResult;
             }
 

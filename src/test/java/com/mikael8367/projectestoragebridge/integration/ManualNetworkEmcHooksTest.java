@@ -28,6 +28,21 @@ public class ManualNetworkEmcHooksTest {
     }
 
     @Test
+    public void nbtItemsAreRejectedFromVirtualEmcAndDirectConversion() {
+        ItemStack plain = new ItemStack(Items.DIAMOND, 1);
+        assertTrue(VirtualKnowledgeNetworkHooks.isSafeVirtualTemplate(plain));
+
+        ItemStack tagged = new ItemStack(Items.DIAMOND, 1);
+        NBTTagCompound data = new NBTTagCompound();
+        data.setString("payload", "valuable-data");
+        tagged.setTagCompound(data);
+        assertFalse(VirtualKnowledgeNetworkHooks.isSafeVirtualTemplate(tagged));
+
+        assertFalse(VirtualKnowledgeNetworkHooks.isSafeVirtualTemplate(ItemStack.EMPTY));
+        assertFalse(VirtualKnowledgeNetworkHooks.isSafeVirtualTemplate(null));
+    }
+
+    @Test
     public void acceptsOnlyRemaindersWithinSubmittedCount() {
         assertTrue(ManualNetworkEmcHooks.isValidRemainder(0, 64));
         assertTrue(ManualNetworkEmcHooks.isValidRemainder(32, 64));

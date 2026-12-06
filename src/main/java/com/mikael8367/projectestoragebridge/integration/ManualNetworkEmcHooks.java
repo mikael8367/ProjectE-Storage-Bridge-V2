@@ -91,7 +91,8 @@ public final class ManualNetworkEmcHooks {
             return submittedCount;
         }
         if (!CONVERSION_HOOKS_ENABLED
-            || !TileGreenStorageCable.networkContainsBridgeCable(master)) {
+            || !TileGreenStorageCable.networkContainsBridgeCable(master)
+            || !VirtualKnowledgeNetworkHooks.isSafeVirtualTemplate(template)) {
             return insertNormally(master, stack, matcher);
         }
 
@@ -138,6 +139,7 @@ public final class ManualNetworkEmcHooks {
 
     private static boolean canConvertDirectly(TileMaster master, ItemStack template) {
         if (!CONVERSION_HOOKS_ENABLED || master == null || template == null || template.isEmpty()
+            || !VirtualKnowledgeNetworkHooks.isSafeVirtualTemplate(template)
             || !TileGreenStorageCable.networkContainsBridgeCable(master)) {
             return false;
         }
