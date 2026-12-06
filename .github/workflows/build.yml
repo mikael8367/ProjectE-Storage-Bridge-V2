@@ -7,6 +7,7 @@ on:
   pull_request:
     branches:
       - main
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -80,9 +81,20 @@ jobs:
           print("Coremod manifest and classes verified.")
           PY
 
+      - name: Publish build summary
+        if: success()
+        run: |
+          JAR="$(find build/libs -maxdepth 1 -type f -name '*.jar' -print -quit)"
+          echo "## Forge mod JAR" >> "$GITHUB_STEP_SUMMARY"
+          echo "- File: $(basename "$JAR")" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Minecraft: 1.12.2" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Forge: 14.23.5.2860" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Java target: 8" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload JAR
         uses: actions/upload-artifact@v4
         with:
-          name: ProjectE-Storage-Bridge
+          name: ProjectE-Storage-Bridge-JAR
           path: build/libs/*.jar
           if-no-files-found: error
+          retention-days: 30
