@@ -380,7 +380,7 @@ public final class InsertMessageTransformer implements IClassTransformer {
                 FieldNode field = (FieldNode) fieldObject;
                 if (PLAYER_CAPTURE_FIELD.equals(field.name)) {
                     if ((field.access & Opcodes.ACC_STATIC) != 0
-                        || !isObjectDescriptor(field.desc)
+                        || !isSupportedPlayerDescriptor(field.desc)
                         || playerField != null) {
                         log("Captured player field is static, invalid, or ambiguous; "
                             + "cursor insertion was not transformed.");
@@ -535,8 +535,9 @@ public final class InsertMessageTransformer implements IClassTransformer {
                 Type[] arguments = Type.getArgumentTypes(method.desc);
                 if (arguments.length < 1
                     || arguments[0].getSort() != Type.OBJECT
+                    || !isSupportedPlayerDescriptor(arguments[0].getDescriptor())
                     || (method.access & Opcodes.ACC_STATIC) != 0) {
-                    log("SSN shift-click method has no instance player argument; class left untouched.");
+                    log("SSN shift-click method has no supported instance player argument; class left untouched.");
                     return basicClass;
                 }
 
@@ -629,11 +630,9 @@ public final class InsertMessageTransformer implements IClassTransformer {
         return methodDescriptor.substring(1, semicolon + 1);
     }
 
-    private static boolean isObjectDescriptor(String descriptor) {
-        return descriptor != null
-            && descriptor.startsWith("L")
-            && descriptor.endsWith(";")
-            && descriptor.length() > 2;
+    private static boolean isSupportedPlayerDescriptor(String descriptor) {
+        return "Lnet/minecraft/entity/player/EntityPlayer;".equals(descriptor)
+            || "Lnet/minecraft/entity/player/EntityPlayerMP;".equals(descriptor);
     }
 
     private static byte[] writeClass(ClassNode classNode) {

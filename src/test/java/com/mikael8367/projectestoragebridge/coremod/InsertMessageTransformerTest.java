@@ -281,6 +281,24 @@ public class InsertMessageTransformerTest {
     }
 
     @Test
+    public void failsClosedWhenCursorCapturedPlayerDescriptorIsUnsupported() {
+        byte[] original = createCursorInsertClass(2, false, "Ljava/lang/Object;");
+        byte[] transformed = new InsertMessageTransformer().transform(
+            CURSOR_TARGET.replace('/', '.'), CURSOR_TARGET.replace('/', '.'), original
+        );
+        assertSame(original, transformed);
+    }
+
+    @Test
+    public void failsClosedWhenShiftClickPlayerDescriptorIsUnsupported() {
+        byte[] original = createShiftClickClass(1, "Ljava/lang/Object;");
+        byte[] transformed = new InsertMessageTransformer().transform(
+            SHIFT_CLICK_TARGET.replace('/', '.'), SHIFT_CLICK_TARGET.replace('/', '.'), original
+        );
+        assertSame(original, transformed);
+    }
+
+    @Test
     public void failsClosedWhenShiftClickHasUnexpectedNumberOfInsertions() {
         byte[] original = createShiftClickClass(2);
         byte[] transformed = new InsertMessageTransformer().transform(
@@ -362,13 +380,18 @@ public class InsertMessageTransformerTest {
     }
 
     private static byte[] createCursorInsertClass(int calls, boolean staticPlayerField) {
+        return createCursorInsertClass(calls, staticPlayerField, PLAYER_DESC);
+    }
+
+    private static byte[] createCursorInsertClass(int calls, boolean staticPlayerField,
+                                                  String playerDescriptor) {
         ClassWriter writer = new ClassWriter(0);
         writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC, CURSOR_TARGET, null, "java/lang/Object", null);
         writer.visitField(
             Opcodes.ACC_PRIVATE | Opcodes.ACC_FINAL | Opcodes.ACC_SYNTHETIC
                 | (staticPlayerField ? Opcodes.ACC_STATIC : 0),
             "val$player",
-            PLAYER_DESC,
+            playerDescriptor,
             null,
             null
         ).visitEnd();
@@ -394,13 +417,17 @@ public class InsertMessageTransformerTest {
     }
 
     private static byte[] createShiftClickClass(int calls) {
+        return createShiftClickClass(calls, ENTITY_PLAYER_DESC);
+    }
+
+    private static byte[] createShiftClickClass(int calls, String playerDescriptor) {
         ClassWriter writer = new ClassWriter(0);
         writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC, SHIFT_CLICK_TARGET, null, "java/lang/Object", null);
 
         org.objectweb.asm.MethodVisitor method = writer.visitMethod(
             Opcodes.ACC_PUBLIC,
             "transferStackInSlot",
-            "(" + ENTITY_PLAYER_DESC + "I)" + ITEM_STACK_DESC,
+            "(" + playerDescriptor + "I)" + ITEM_STACK_DESC,
             null,
             null
         );

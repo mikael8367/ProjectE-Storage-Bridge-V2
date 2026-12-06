@@ -42,7 +42,7 @@ O terminal SSN de uma rede que contém o cabo verde apresenta como estoque virtu
 - a quantidade virtual é calculada a partir do EMC disponível e do valor unitário do item;
 - o saldo não é reservado quando a lista é exibida; ele é verificado e debitado no servidor quando o jogador solicita o item;
 - o estoque físico é consultado primeiro; quando a retirada física não completa um clique esquerdo, a parte restante pode ser completada com estoque virtual, desde que seja exatamente a mesma variante de item/NBT;
-- clique direito e clique do meio mantêm a retirada conservadora de uma unidade para estoque virtual;
+- clique do meio (ou Ctrl) solicita uma unidade; clique direito calcula metade do estoque físico disponível combinado com o virtual acessível, limitado a metade do tamanho máximo da pilha (com mínimo de uma unidade). Só a parcela virtual consome EMC;
 - retiradas virtuais usam `TransmutationInventory.removeEmc` do ProjectE, que aplica as regras nativas do saldo e dos Klein Stars;
 - a lista é atualizada novamente depois da solicitação, recalculando o estoque virtual com o EMC restante.
 
