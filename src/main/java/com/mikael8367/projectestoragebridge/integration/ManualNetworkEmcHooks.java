@@ -15,6 +15,21 @@ public final class ManualNetworkEmcHooks {
     }
 
     /**
+     * Called by the SSN player-inventory shift-click path. Its container API
+     * declares EntityPlayer, but the server supplies EntityPlayerMP.
+     */
+    public static int insertManualStack(TileMaster master, ItemStack stack,
+                                         boolean simulate, EntityPlayer player) {
+        if (player instanceof EntityPlayerMP) {
+            return insertManualStack(master, stack, simulate, (EntityPlayerMP) player);
+        }
+        if (master == null || stack == null || stack.isEmpty()) {
+            return master == null || stack == null ? 0 : stack.getCount();
+        }
+        return master.insertStack(stack.copy(), simulate);
+    }
+
+    /**
      * Called only from the SSN terminal's server-side InsertMessage handler.
      * Returns the same leftover count as TileMaster.insertStack.
      */

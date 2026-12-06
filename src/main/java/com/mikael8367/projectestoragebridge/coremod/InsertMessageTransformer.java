@@ -4,6 +4,7 @@ import net.minecraft.launchwrapper.IClassTransformer;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
@@ -14,31 +15,45 @@ import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.VarInsnNode;
 
 /**
- * Replaces only the two manual insertStack calls made by the SSN terminal's
- * InsertMessage handler. TileMaster imports and other automation are untouched.
+ * Hooks manual SSN item deposits only:
+ * - left/right cursor insertion through InsertMessage
+ * - inventory shift-click through ContainerNetworkBase
  *
- * Minecraft descriptors are discovered from the target bytecode itself.
- * This avoids loading Minecraft classes while the LaunchWrapper transformer
- * is processing classes and remains compatible with runtime reobfuscation.
+ * SSN automation imports use other TileMaster call sites and remain untouched.
+ * Minecraft descriptors are read from target bytecode for runtime remapping safety.
  */
 public final class InsertMessageTransformer implements IClassTransformer {
 
-    private static final String TARGET =
+    private static final String CURSOR_TARGET =
         "mrriegel.storagenetwork.network.InsertMessage$1";
+    private static final String SHIFT_CLICK_TARGET =
+        "mrriegel.storagenetwork.gui.ContainerNetworkBase";
     private static final String TILE_MASTER =
         "mrriegel/storagenetwork/block/master/TileMaster";
     private static final String TILE_MASTER_DESC = "L" + TILE_MASTER + ";";
     private static final String PLAYER_CAPTURE_FIELD = "val$player";
     private static final String HOOK_OWNER =
         "com/mikael8367/projectestoragebridge/integration/ManualNetworkEmcHooks";
+    private static final String HOOK_NAME = "insertManualStack";
 
     @Override
     public byte[] transform(String name, String transformedName, byte[] basicClass) {
-        if (basicClass == null
-            || (!TARGET.equals(name) && !TARGET.equals(transformedName))) {
+        if (basicClass == null) {
             return basicClass;
         }
 
+        if (matches(SHIFT_CLICK_TARGET, name, transformedName)) {
+            return transformShiftClick(basicClass);
+        }
+
+        if (matches(CURSOR_TARGET, name, transformedName)) {
+            return transformCursorInsert(basicClass);
+        }
+
+        return basicClass;
+    }
+
+    private static byte[] transformCursorInsert(byte[] basicClass) {
         try {
             ClassNode classNode = new ClassNode();
             new ClassReader(basicClass).accept(classNode, ClassReader.EXPAND_FRAMES);
@@ -48,10 +63,7 @@ public final class InsertMessageTransformer implements IClassTransformer {
                 FieldNode field = (FieldNode) fieldObject;
                 if (PLAYER_CAPTURE_FIELD.equals(field.name)) {
                     if (!isObjectDescriptor(field.desc) || playerField != null) {
-                        System.err.println(
-                            "[ProjectE Storage Bridge] Captured player field is ambiguous; "
-                                + "SSN InsertMessage was not transformed."
-                        );
+                        log("Captured player field is ambiguous; cursor insertion was not transformed.");
                         return basicClass;
                     }
                     playerField = field;
@@ -59,16 +71,13 @@ public final class InsertMessageTransformer implements IClassTransformer {
             }
 
             if (playerField == null) {
-                System.err.println(
-                    "[ProjectE Storage Bridge] Captured player field was not found; "
-                        + "SSN InsertMessage was not transformed."
-                );
+                log("Captured player field was not found; cursor insertion was not transformed.");
                 return basicClass;
             }
 
-            int transformedCalls = 0;
-            int alreadyTransformedCalls = 0;
-            String itemStackDescriptor = null;
+            int originalCalls = 0;
+            int existingHooks = 0;
+            String stackDescriptor = null;
 
             for (Object methodObject : classNode.methods) {
                 MethodNode method = (MethodNode) methodObject;
@@ -76,65 +85,40 @@ public final class InsertMessageTransformer implements IClassTransformer {
                     continue;
                 }
 
-                AbstractInsnNode instruction = method.instructions.getFirst();
-                while (instruction != null) {
-                    AbstractInsnNode next = instruction.getNext();
-
-                    if (instruction instanceof MethodInsnNode) {
-                        MethodInsnNode call = (MethodInsnNode) instruction;
-
-                        if (Opcodes.INVOKESTATIC == call.getOpcode()
-                            && HOOK_OWNER.equals(call.owner)
-                            && "insertManualStack".equals(call.name)) {
-                            alreadyTransformedCalls++;
-                        } else if (Opcodes.INVOKEVIRTUAL == call.getOpcode()
-                            && TILE_MASTER.equals(call.owner)
-                            && "insertStack".equals(call.name)) {
-
-                            String currentStackDescriptor =
-                                extractStackDescriptor(call.desc);
-                            if (currentStackDescriptor == null
-                                || (itemStackDescriptor != null
-                                    && !itemStackDescriptor.equals(currentStackDescriptor))) {
-                                System.err.println(
-                                    "[ProjectE Storage Bridge] SSN insertStack descriptor changed; "
-                                        + "leaving the original class unchanged."
-                                );
-                                return basicClass;
-                            }
-
-                            itemStackDescriptor = currentStackDescriptor;
-                            transformedCalls++;
-                        }
+                for (AbstractInsnNode instruction = method.instructions.getFirst();
+                     instruction != null; instruction = instruction.getNext()) {
+                    if (!(instruction instanceof MethodInsnNode)) {
+                        continue;
                     }
-
-                    instruction = next;
+                    MethodInsnNode call = (MethodInsnNode) instruction;
+                    if (isHookCall(call)) {
+                        existingHooks++;
+                    } else if (isManualTileInsert(call)) {
+                        String currentDescriptor = extractStackDescriptor(call.desc);
+                        if (currentDescriptor == null
+                            || (stackDescriptor != null && !stackDescriptor.equals(currentDescriptor))) {
+                            log("SSN cursor insertStack descriptor changed; class left untouched.");
+                            return basicClass;
+                        }
+                        stackDescriptor = currentDescriptor;
+                        originalCalls++;
+                    }
                 }
             }
 
-            if (alreadyTransformedCalls == 2 && transformedCalls == 0) {
+            if (existingHooks == 2 && originalCalls == 0) {
+                return basicClass;
+            }
+            if (existingHooks != 0 || originalCalls != 2 || stackDescriptor == null) {
+                log("Expected 2 cursor insertion calls; found " + originalCalls
+                    + ". Cursor handler left untouched.");
                 return basicClass;
             }
 
-            // The upstream 1.12.2 handler has exactly two manual insertion paths:
-            // left-click and right-click. Fail closed if its bytecode changes.
-            if (alreadyTransformedCalls != 0 || transformedCalls != 2
-                || itemStackDescriptor == null) {
-                System.err.println(
-                    "[ProjectE Storage Bridge] Expected 2 SSN manual insertion calls but found "
-                        + transformedCalls + "; leaving the original class unchanged."
-                );
-                return basicClass;
-            }
-
-            final String hookDescriptor = "("
-                + TILE_MASTER_DESC
-                + itemStackDescriptor
-                + "Z"
-                + playerField.desc
-                + ")I";
-
+            String hookDescriptor = "(" + TILE_MASTER_DESC + stackDescriptor + "Z"
+                + playerField.desc + ")I";
             int replaced = 0;
+
             for (Object methodObject : classNode.methods) {
                 MethodNode method = (MethodNode) methodObject;
                 if (!"run".equals(method.name) || !"()V".equals(method.desc)) {
@@ -144,58 +128,170 @@ public final class InsertMessageTransformer implements IClassTransformer {
                 AbstractInsnNode instruction = method.instructions.getFirst();
                 while (instruction != null) {
                     AbstractInsnNode next = instruction.getNext();
-
                     if (instruction instanceof MethodInsnNode) {
                         MethodInsnNode call = (MethodInsnNode) instruction;
-                        if (Opcodes.INVOKEVIRTUAL == call.getOpcode()
-                            && TILE_MASTER.equals(call.owner)
-                            && "insertStack".equals(call.name)
-                            && ("(" + itemStackDescriptor + "Z)I").equals(call.desc)) {
-
+                        if (isManualTileInsert(call)
+                            && ("(" + stackDescriptor + "Z)I").equals(call.desc)) {
                             InsnList loadPlayer = new InsnList();
                             loadPlayer.add(new VarInsnNode(Opcodes.ALOAD, 0));
                             loadPlayer.add(new FieldInsnNode(
-                                Opcodes.GETFIELD,
-                                classNode.name,
-                                playerField.name,
-                                playerField.desc
+                                Opcodes.GETFIELD, classNode.name, playerField.name, playerField.desc
                             ));
                             method.instructions.insertBefore(call, loadPlayer);
                             method.instructions.set(call, new MethodInsnNode(
-                                Opcodes.INVOKESTATIC,
-                                HOOK_OWNER,
-                                "insertManualStack",
-                                hookDescriptor,
-                                false
+                                Opcodes.INVOKESTATIC, HOOK_OWNER, HOOK_NAME, hookDescriptor, false
                             ));
                             replaced++;
                         }
                     }
-
                     instruction = next;
                 }
             }
 
             if (replaced != 2) {
-                System.err.println(
-                    "[ProjectE Storage Bridge] Replaced " + replaced
-                        + " of 2 SSN calls; leaving the original class unchanged."
-                );
+                log("Replaced " + replaced + " of 2 cursor insertion calls; class left untouched.");
                 return basicClass;
             }
 
-            ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
-            classNode.accept(writer);
-            System.out.println(
-                "[ProjectE Storage Bridge] SSN manual insertion hook installed."
-            );
-            return writer.toByteArray();
+            log("SSN cursor insertion hook installed.");
+            return writeClass(classNode);
         } catch (Throwable error) {
-            System.err.println(
-                "[ProjectE Storage Bridge] Could not transform SSN InsertMessage: " + error
-            );
+            log("Could not transform SSN cursor InsertMessage: " + error);
             return basicClass;
         }
+    }
+
+    private static byte[] transformShiftClick(byte[] basicClass) {
+        try {
+            ClassNode classNode = new ClassNode();
+            new ClassReader(basicClass).accept(classNode, ClassReader.EXPAND_FRAMES);
+
+            MethodNode targetMethod = null;
+            String stackDescriptor = null;
+            String playerDescriptor = null;
+            int playerLocal = -1;
+            int originalCalls = 0;
+            int existingHooks = 0;
+
+            // The method overrides a Minecraft Container method, so its name can be
+            // reobfuscated. Locate it by the TileMaster.insertStack call and the
+            // first EntityPlayer-like object argument, not by its Java source name.
+            for (Object methodObject : classNode.methods) {
+                MethodNode method = (MethodNode) methodObject;
+                int methodOriginalCalls = 0;
+                int methodHookCalls = 0;
+                String methodStackDescriptor = null;
+
+                for (AbstractInsnNode instruction = method.instructions.getFirst();
+                     instruction != null; instruction = instruction.getNext()) {
+                    if (!(instruction instanceof MethodInsnNode)) {
+                        continue;
+                    }
+                    MethodInsnNode call = (MethodInsnNode) instruction;
+                    if (isHookCall(call)) {
+                        methodHookCalls++;
+                    } else if (isManualTileInsert(call)) {
+                        String currentDescriptor = extractStackDescriptor(call.desc);
+                        if (currentDescriptor == null
+                            || (methodStackDescriptor != null
+                                && !methodStackDescriptor.equals(currentDescriptor))) {
+                            log("SSN shift-click insertStack descriptor changed; class left untouched.");
+                            return basicClass;
+                        }
+                        methodStackDescriptor = currentDescriptor;
+                        methodOriginalCalls++;
+                    }
+                }
+
+                if (methodOriginalCalls == 0 && methodHookCalls == 0) {
+                    continue;
+                }
+
+                if (targetMethod != null) {
+                    log("Multiple methods contain SSN manual insert calls; shift-click transform refused.");
+                    return basicClass;
+                }
+
+                Type[] arguments = Type.getArgumentTypes(method.desc);
+                if (arguments.length < 1
+                    || arguments[0].getSort() != Type.OBJECT
+                    || (method.access & Opcodes.ACC_STATIC) != 0) {
+                    log("SSN shift-click method has no instance player argument; class left untouched.");
+                    return basicClass;
+                }
+
+                targetMethod = method;
+                playerDescriptor = arguments[0].getDescriptor();
+                playerLocal = 1;
+                stackDescriptor = methodStackDescriptor;
+                originalCalls = methodOriginalCalls;
+                existingHooks = methodHookCalls;
+            }
+
+            if (targetMethod == null) {
+                log("SSN ContainerNetworkBase shift-click insertion method was not found.");
+                return basicClass;
+            }
+
+            if (existingHooks == 1 && originalCalls == 0) {
+                return basicClass;
+            }
+            if (existingHooks != 0 || originalCalls != 1 || stackDescriptor == null) {
+                log("Expected 1 shift-click insertion call; found " + originalCalls
+                    + ". Shift-click method left untouched.");
+                return basicClass;
+            }
+
+            String hookDescriptor = "(" + TILE_MASTER_DESC + stackDescriptor + "Z"
+                + playerDescriptor + ")I";
+            int replaced = 0;
+
+            AbstractInsnNode instruction = targetMethod.instructions.getFirst();
+            while (instruction != null) {
+                AbstractInsnNode next = instruction.getNext();
+                if (instruction instanceof MethodInsnNode) {
+                    MethodInsnNode call = (MethodInsnNode) instruction;
+                    if (isManualTileInsert(call)
+                        && ("(" + stackDescriptor + "Z)I").equals(call.desc)) {
+                        InsnList loadPlayer = new InsnList();
+                        loadPlayer.add(new VarInsnNode(Opcodes.ALOAD, playerLocal));
+                        targetMethod.instructions.insertBefore(call, loadPlayer);
+                        targetMethod.instructions.set(call, new MethodInsnNode(
+                            Opcodes.INVOKESTATIC, HOOK_OWNER, HOOK_NAME, hookDescriptor, false
+                        ));
+                        replaced++;
+                    }
+                }
+                instruction = next;
+            }
+
+            if (replaced != 1) {
+                log("Replaced " + replaced + " of 1 shift-click insertion calls; class left untouched.");
+                return basicClass;
+            }
+
+            log("SSN player-inventory shift-click insertion hook installed.");
+            return writeClass(classNode);
+        } catch (Throwable error) {
+            log("Could not transform SSN ContainerNetworkBase shift-click: " + error);
+            return basicClass;
+        }
+    }
+
+    private static boolean matches(String target, String name, String transformedName) {
+        return target.equals(name) || target.equals(transformedName);
+    }
+
+    private static boolean isHookCall(MethodInsnNode call) {
+        return Opcodes.INVOKESTATIC == call.getOpcode()
+            && HOOK_OWNER.equals(call.owner)
+            && HOOK_NAME.equals(call.name);
+    }
+
+    private static boolean isManualTileInsert(MethodInsnNode call) {
+        return Opcodes.INVOKEVIRTUAL == call.getOpcode()
+            && TILE_MASTER.equals(call.owner)
+            && "insertStack".equals(call.name);
     }
 
     private static String extractStackDescriptor(String methodDescriptor) {
@@ -218,5 +314,15 @@ public final class InsertMessageTransformer implements IClassTransformer {
             && descriptor.startsWith("L")
             && descriptor.endsWith(";")
             && descriptor.length() > 2;
+    }
+
+    private static byte[] writeClass(ClassNode classNode) {
+        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        classNode.accept(writer);
+        return writer.toByteArray();
+    }
+
+    private static void log(String message) {
+        System.err.println("[ProjectE Storage Bridge] " + message);
     }
 }
