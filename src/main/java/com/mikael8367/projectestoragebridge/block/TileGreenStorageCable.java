@@ -83,24 +83,28 @@ public class TileGreenStorageCable extends TileConnectable implements ITickable 
      * in unrelated Simple Storage Network terminals elsewhere in the world.
      */
     public static boolean networkContainsBridgeCable(TileMaster master) {
-        if (master == null || master.getWorld() == null || master.getWorld().isRemote) {
-            return false;
-        }
-
-        Set<DimPos> positions = master.getConnectablePositions();
-        if (positions == null || positions.isEmpty()) {
-            return false;
-        }
-
-        for (DimPos position : positions) {
-            if (position == null || !position.isLoaded()) {
-                continue;
+        try {
+            if (master == null || master.getWorld() == null || master.getWorld().isRemote) {
+                return false;
             }
 
-            TileEntity connected = position.getTileEntity(TileEntity.class);
-            if (connected instanceof TileGreenStorageCable) {
-                return true;
+            Set<DimPos> positions = master.getConnectablePositions();
+            if (positions == null || positions.isEmpty()) {
+                return false;
             }
+
+            for (DimPos position : positions) {
+                if (position == null || !position.isLoaded()) {
+                    continue;
+                }
+
+                TileEntity connected = position.getTileEntity(TileEntity.class);
+                if (connected instanceof TileGreenStorageCable) {
+                    return true;
+                }
+            }
+        } catch (RuntimeException error) {
+            System.err.println("[ProjectE Storage Bridge] Could not verify whether the SSN network contains a bridge cable: " + error);
         }
         return false;
     }
