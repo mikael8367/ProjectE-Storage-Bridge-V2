@@ -1,5 +1,7 @@
 # ProjectE Storage Bridge
 
+<img src="src/main/resources/projecte-storage-bridge-icon-v2.png" alt="Ícone do ProjectE Storage Bridge" width="256">
+
 > **Estado atual:** o estoque virtual e a conversão manual de itens em EMC estão habilitados somente nas redes SSN que contenham o cabo verde. A conversão é limitada às inserções feitas pelo jogador com cursor ou shift-click; importações automáticas da SSN não são convertidas. O funcionamento precisa ser confirmado no Minecraft 1.12.2 com Forge 14.23.5.2860, ProjectE 1.12.2-PE1.4.1 e Simple Storage Network 2.0.1; build e testes automatizados não substituem esse teste em jogo.
 >
 > Antes de testar, faça uma cópia do mundo. Não considere a integração validada até confirmar no jogo a listagem, a retirada e o saldo de EMC.
