@@ -244,31 +244,40 @@ public class NetworkTransmutationEvents {
 
             for (ItemStack transmutable : uniqueCandidates) {
                 session.pendingKnowledge = transmutable.copy();
-                boolean learned = false;
+
+                // Claim ownership in persistent NBT before calling ProjectE. The
+                // PlayerKnowledgeChangeEvent is synchronous and another mod listener
+                // may throw after ProjectE mutates its knowledge list.
+                session.addedKnowledge.add(transmutable.copy());
+                savePersistedTemporaryKnowledge(player, session.addedKnowledge);
+
                 try {
-                    learned = provider.addKnowledge(transmutable.copy());
+                    boolean learned = provider.addKnowledge(transmutable.copy());
+                    if (!learned) {
+                        // No new entry was created by this call; it was already known
+                        // or the provider refused the change. Do not claim ownership.
+                        removeEquivalentKnowledge(session.addedKnowledge, transmutable);
+                        savePersistedTemporaryKnowledge(player, session.addedKnowledge);
+                    }
                 } catch (RuntimeException addError) {
-                    // A synchronous ProjectE knowledge listener may throw after
-                    // addKnowledge has already mutated the provider. Record ownership
-                    // before the outer rollback path runs, or the temporary entry leaks.
+                    // If the listener failed before the mutation, release the prewritten
+                    // ownership claim. If the provider read itself fails, keep the claim
+                    // so the recovery tick retries instead of leaking temporary knowledge.
                     try {
-                        if (provider.hasKnowledge(transmutable)) {
-                            recordTemporaryKnowledge(player, session, transmutable);
+                        if (!provider.hasKnowledge(transmutable)) {
+                            removeEquivalentKnowledge(session.addedKnowledge, transmutable);
+                            savePersistedTemporaryKnowledge(player, session.addedKnowledge);
                         }
                     } catch (RuntimeException ledgerError) {
                         ProjectEStorageBridge.LOGGER.error(
-                            "Could not record temporary knowledge after an addKnowledge listener failed.",
+                            "Could not determine knowledge ownership after an addKnowledge listener failed; "
+                                + "the recovery ledger was retained.",
                             ledgerError
                         );
                     }
                     throw addError;
                 } finally {
                     session.pendingKnowledge = ItemStack.EMPTY;
-                }
-
-                // Fallback for compatible providers that do not fire ProjectE's event.
-                if (learned) {
-                    recordTemporaryKnowledge(player, session, transmutable);
                 }
             }
 
