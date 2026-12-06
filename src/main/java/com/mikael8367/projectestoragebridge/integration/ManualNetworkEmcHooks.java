@@ -566,9 +566,19 @@ public final class ManualNetworkEmcHooks {
         try {
             // Preflight the exact stack before attempting compensation. If SSN says
             // it cannot accept any part, return the known extracted stack to its owner.
-            int simulatedLeftover = master.insertStack(extracted.copy(), true);
+            final int simulatedLeftover;
+            try {
+                simulatedLeftover = master.insertStack(extracted.copy(), true);
+            } catch (RuntimeException simulationError) {
+                // Simulation must not mutate storage. The exact extracted stack is
+                // known to have left SSN, so return it to the player if preflight fails.
+                logError("SSN restoration simulation failed; returning the exact extracted stack to the player.", simulationError);
+                returnToPlayer(player, extracted.copy());
+                return;
+            }
             if (!isValidRemainder(simulatedLeftover, extracted.getCount())) {
-                logError("SSN returned an invalid simulated remainder while restoring an extracted stack.", null);
+                logError("SSN returned an invalid simulated remainder while restoring an extracted stack; returning it to the player.", null);
+                returnToPlayer(player, extracted.copy());
                 return;
             }
             if (simulatedLeftover == extracted.getCount()) {
