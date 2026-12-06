@@ -237,10 +237,8 @@ public final class VirtualKnowledgeNetworkHooks {
                 logWarn("ProjectE EMC was debited, but its client sync failed.", syncError);
             }
 
-            if (shift) {
-                ItemHandlerHelper.giveItemToPlayer(player, result);
-                return ItemStack.EMPTY;
-            }
+            // SSN delivers the result for both shift-click and cursor requests.
+            // A separate delivery here could be repeated after a partial failure.
             return result;
         } catch (ArithmeticException overflow) {
             logWarn("Virtual SSN withdrawal amount overflowed; no item was issued.", overflow);
