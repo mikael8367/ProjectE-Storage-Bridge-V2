@@ -1,6 +1,7 @@
 package com.mikael8367.projectestoragebridge.integration;
 
 import com.mikael8367.projectestoragebridge.ProjectEStorageBridge;
+import com.mikael8367.projectestoragebridge.block.TileGreenStorageCable;
 import moze_intel.projecte.api.ProjectEAPI;
 import moze_intel.projecte.api.capabilities.IKnowledgeProvider;
 import moze_intel.projecte.api.proxy.IEMCProxy;
@@ -72,6 +73,12 @@ public final class ManualNetworkEmcHooks {
         // the authoritative network through this conversion hook.
         if (player == null || player.world == null || player.world.isRemote) {
             return submittedCount;
+        }
+
+        // Manual deposits convert only in the SSN network physically connected to
+        // this mod's green bridge cable. Other SSN networks keep vanilla storage.
+        if (!TileGreenStorageCable.networkContainsBridgeCable(master)) {
+            return insertNormally(master, stack, matcher);
         }
 
         final IKnowledgeProvider provider;
