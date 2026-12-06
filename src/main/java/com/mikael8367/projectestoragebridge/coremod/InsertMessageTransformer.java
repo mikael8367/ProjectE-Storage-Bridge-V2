@@ -62,8 +62,11 @@ public final class InsertMessageTransformer implements IClassTransformer {
             for (Object fieldObject : classNode.fields) {
                 FieldNode field = (FieldNode) fieldObject;
                 if (PLAYER_CAPTURE_FIELD.equals(field.name)) {
-                    if (!isObjectDescriptor(field.desc) || playerField != null) {
-                        log("Captured player field is ambiguous; cursor insertion was not transformed.");
+                    if ((field.access & Opcodes.ACC_STATIC) != 0
+                        || !isObjectDescriptor(field.desc)
+                        || playerField != null) {
+                        log("Captured player field is static, invalid, or ambiguous; "
+                            + "cursor insertion was not transformed.");
                         return basicClass;
                     }
                     playerField = field;
