@@ -101,7 +101,7 @@ public final class ManualNetworkEmcHooks {
 
         final int simulatedInserted = submittedCount - simulatedRemaining;
         if (simulatedInserted <= 0) {
-            return insertNormally(master, stack, matcher);
+            return submittedCount;
         }
 
         if ((long) stockBefore + simulatedInserted > Integer.MAX_VALUE) {
@@ -194,6 +194,18 @@ public final class ManualNetworkEmcHooks {
             return remaining;
         }
 
+        if (!isExactExtraction(extracted, template, inserted)) {
+            if (extracted != null && !extracted.isEmpty()) {
+                restoreUnexpectedExtraction(master, player, extracted);
+            }
+            logWarn(
+                "SSN returned a different stack or amount than requested; "
+                    + "restoring the unexpected extraction and cancelling EMC."
+            );
+            reconcileStoredCount(master, player, matcher, template, expectedStockAfterInsert);
+            return remaining;
+        }
+
         final int stockAfterExtraction;
         try {
             stockAfterExtraction = getExactStoredCount(master, matcher);
@@ -203,8 +215,7 @@ public final class ManualNetworkEmcHooks {
             return remaining;
         }
 
-        if (!isExactExtraction(extracted, template, inserted)
-            || stockAfterExtraction != stockBefore) {
+        if (stockAfterExtraction != stockBefore) {
             logWarn(
                 "SSN did not remove exactly the newly inserted stack; EMC conversion was cancelled."
             );
@@ -502,6 +513,29 @@ public final class ManualNetworkEmcHooks {
                 "Could not reconcile the network stock after a failed EMC conversion. "
                     + "Check the connected storage implementation.",
                 recoveryError
+            );
+        }
+    }
+
+    private static void restoreUnexpectedExtraction(TileMaster master, EntityPlayerMP player,
+                                                      ItemStack extracted) {
+        try {
+            int leftover = master.insertStack(extracted.copy(), false);
+            if (leftover < 0 || leftover > extracted.getCount()) {
+                logError("SSN returned an invalid remainder while restoring an unexpected extracted stack.", null);
+                return;
+            }
+            if (leftover > 0) {
+                ItemStack overflow = extracted.copy();
+                overflow.setCount(leftover);
+                returnToPlayer(player, overflow);
+            }
+        } catch (RuntimeException restoreError) {
+            // The storage may have accepted part of the stack before throwing. Do not
+            // also give the full stack to the player, which could duplicate items.
+            logError(
+                "Could not restore an unexpected SSN extraction; the storage may have partially accepted it.",
+                restoreError
             );
         }
     }
