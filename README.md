@@ -24,7 +24,7 @@ O cabo verde funciona como um nó conectável da Simple Storage Network. Ele nã
 
 ### Itens conhecidos do ProjectE no terminal SSN
 
-O terminal SSN de uma rede que contém o cabo verde apresenta como estoque virtual os itens conhecidos pelo jogador na Mesa de Transmutação do ProjectE. Terminais de outras redes, sem esse cabo, mantêm o comportamento normal:
+O terminal SSN de uma rede que contém o cabo verde apresenta como estoque virtual os itens conhecidos pelo jogador na Mesa de Transmutação do ProjectE. A integração acrescenta o estoque virtual tanto à resposta inicial quanto às atualizações periódicas dos terminais padrão, rápidos e remotos. Terminais de outras redes, sem esse cabo, mantêm o comportamento normal:
 
 - somente itens conhecidos com valor de EMC positivo são apresentados;
 - a quantidade virtual é calculada a partir do EMC disponível e do valor unitário do item;
@@ -38,14 +38,7 @@ Os itens virtuais não são armazenados em baús nem em inventários do SSN. Ele
 
 ### EMC ao inserir itens manualmente
 
-Quando um jogador coloca manualmente um item na rede pela interface da Simple Storage Network — usando o cursor ou o shift-click do inventário:
-
-- o servidor identifica o jogador e a quantidade realmente aceita pela rede;
-- o valor de venda é consultado pela API oficial do ProjectE;
-- a integração tenta retirar da rede exatamente a mesma quantidade e o mesmo item (incluindo metadados e NBT);
-- somente após confirmar a retirada, o item é aprendido permanentemente na Mesa de Transmutação e o EMC é creditado ao jogador que fez a inserção;
-- itens sem valor de venda positivo, saldos que excederiam o limite numérico ou retiradas incompletas não geram EMC;
-- inserções feitas por importadores e outras automações não passam pelos dois caminhos manuais interceptados e não são convertidas.
+**Desativado no build atual.** Os hooks de inserção manual existem no código, mas `CONVERSION_HOOKS_ENABLED` permanece `false`. Portanto, inserir itens com o cursor ou shift-click segue o comportamento original do Simple Storage Network: nenhum item é convertido em EMC por esta integração. A conversão só deve ser habilitada depois de concluir e validar o controle transacional contra duplicação, perda de itens e recuperação após falhas.
 
 ### Mesa de Transmutação
 
