@@ -217,7 +217,11 @@ public final class VirtualEmcDebitProviderExceptionTest {
             return Math.min(requested, maxDebit);
         }
         @Override public boolean canRestore() { return trustedForCommit; }
-        @Override public boolean canRecoverAfterThrow() { return trustedForCommit; }
+        @Override public boolean canRecoverAfterThrow() {
+            // The production provider may commit only an exact full final debit
+            // after a setter exception; an estimated partial delta is not refundable.
+            return false;
+        }
         @Override public boolean canCommitAfterThrow() { return trustedForCommit; }
         @Override public boolean restore(long amount, long expectedAfter, long expectedBefore) {
             restoreCalls++;
