@@ -124,6 +124,9 @@ public class VirtualKnowledgeStackListTest {
         ItemStack emcSecond = new ItemStack(emcFirst.getItem(), 1);
         org.junit.Assert.assertFalse(
             VirtualKnowledgeNetworkHooks.canSafelyMergePhysicalStacks(emcFirst, emcSecond));
+        org.junit.Assert.assertTrue(
+            "physical stock reconciliation compares serialized EMC-holder data without invoking EMC callbacks",
+            VirtualKnowledgeNetworkHooks.sameExactPhysicalVariant(emcFirst, emcSecond));
     }
 
     @Test
