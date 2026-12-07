@@ -19,6 +19,7 @@ import mrriegel.storagenetwork.util.UtilTileEntity;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.math.MathHelper;
 import net.minecraftforge.items.ItemHandlerHelper;
 import net.minecraftforge.items.IItemHandler;
@@ -596,7 +597,7 @@ public final class VirtualKnowledgeNetworkHooks {
             final ItemStackMatcher matcher = new ItemStackMatcher(snapshot.copy(), true, false, true);
             final int stockBefore;
             try {
-                stockBefore = getExactPhysicalStockCount(master, matcher);
+                stockBefore = getExactPhysicalStockCount(master, matcher, snapshot);
             } catch (RuntimeException countError) {
                 logWarn("Could not snapshot SSN storage before clearing crafting slot " + slot
                     + "; the item was not inserted into storage.", countError);
@@ -626,7 +627,7 @@ public final class VirtualKnowledgeNetworkHooks {
 
             if (remaining < 0) {
                 try {
-                    int stockAfter = getExactPhysicalStockCount(master, matcher);
+                    int stockAfter = getExactPhysicalStockCount(master, matcher, snapshot);
                     long accepted = (long) stockAfter - stockBefore;
                     if (accepted >= 0L && accepted <= snapshot.getCount()) {
                         remaining = snapshot.getCount() - (int) accepted;
@@ -682,18 +683,52 @@ public final class VirtualKnowledgeNetworkHooks {
         }
     }
 
-    private static int getExactPhysicalStockCount(TileMaster master, ItemStackMatcher matcher) {
+    private static int getExactPhysicalStockCount(TileMaster master,
+                                                   ItemStackMatcher matcher,
+                                                   ItemStack template) {
         List<ItemStack> stacks = master.getStacks();
         int total = 0;
         if (stacks == null) {
             throw new IllegalStateException("SSN returned a null physical stock list");
         }
         for (ItemStack stack : stacks) {
-            if (stack != null && !stack.isEmpty() && matcher.match(stack)) {
+            if (stack != null && !stack.isEmpty() && matcher.match(stack)
+                && sameExactPhysicalVariant(stack, template)) {
                 total = Math.addExact(total, stack.getCount());
             }
         }
         return total;
+    }
+
+    /**
+     * SSN's ItemStackMatcher and Forge's normal stackability checks do not include
+     * Forge capability payloads. Count reconciliation must compare those payloads
+     * too, or a different capability-bearing stack could be mistaken for the item
+     * inserted by this transaction. Unknown EMC-holder callbacks fail closed.
+     */
+    static boolean sameExactPhysicalVariant(ItemStack first, ItemStack second) {
+        if (first == null || first.isEmpty() || second == null || second.isEmpty()
+            || first.getItem() != second.getItem()
+            || first.getMetadata() != second.getMetadata()
+            || first.getItem() instanceof IItemEmc
+            || second.getItem() instanceof IItemEmc
+            || !ItemStack.areItemStackTagsEqual(first, second)) {
+            return false;
+        }
+        try {
+            NBTTagCompound firstNbt = first.serializeNBT();
+            NBTTagCompound secondNbt = second.serializeNBT();
+            boolean firstHasCaps = firstNbt.hasKey("ForgeCaps");
+            boolean secondHasCaps = secondNbt.hasKey("ForgeCaps");
+            if (firstHasCaps != secondHasCaps) {
+                return false;
+            }
+            return !firstHasCaps
+                || firstNbt.getCompoundTag("ForgeCaps").equals(secondNbt.getCompoundTag("ForgeCaps"));
+        } catch (RuntimeException error) {
+            logWarn("Could not compare full physical item capability data; count reconciliation refused.", error);
+            return false;
+        }
     }
 
     private static boolean setCraftingSlotVerified(InventoryCrafting matrix, int slot, ItemStack expected) {
