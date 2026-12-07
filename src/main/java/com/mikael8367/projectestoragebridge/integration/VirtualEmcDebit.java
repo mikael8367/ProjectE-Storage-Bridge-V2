@@ -49,6 +49,8 @@ final class VirtualEmcDebit {
         private final List<Change> committedChanges;
         private final List<RuntimeException> rollbackFailures = new ArrayList<>();
         private boolean rolledBack;
+        private boolean rollbackAttempted;
+        private boolean debitPreservedAfterFailedRollback;
 
         private Result(boolean debited, boolean rollbackVerified, boolean attempted,
                        String reason, List<RuntimeException> failures) {
@@ -71,6 +73,8 @@ final class VirtualEmcDebit {
         boolean isRollbackVerified() { return rollbackVerified; }
         boolean wasAttempted() { return attempted; }
         boolean isRolledBack() { return rolledBack; }
+        synchronized boolean wasRollbackAttempted() { return rollbackAttempted; }
+        synchronized boolean isDebitPreservedAfterFailedRollback() { return debitPreservedAfterFailedRollback; }
         String getReason() { return reason; }
         List<RuntimeException> getFailures() { return Collections.unmodifiableList(failures); }
         synchronized List<RuntimeException> getRollbackFailures() {
@@ -84,7 +88,7 @@ final class VirtualEmcDebit {
          * it can be executed only once.
          */
         synchronized boolean rollbackCommittedIfUnchanged() {
-            if (!debited || rolledBack || committedChanges.isEmpty()) {
+            if (!debited || rolledBack || rollbackAttempted || committedChanges.isEmpty()) {
                 return false;
             }
 
@@ -110,14 +114,84 @@ final class VirtualEmcDebit {
                 }
             }
 
+            rollbackAttempted = true;
             for (int index = committedChanges.size() - 1; index >= 0; index--) {
                 Change change = committedChanges.get(index);
                 if (!safeRestore(change.source, change.amount, change.after,
                     change.before, rollbackFailures)) {
+                    // A multi-source compensation may have already refunded later
+                    // sources. Re-debit only the exact amount restored from each source
+                    // so a failed rollback cannot be mistaken for a full-price debit.
+                    debitPreservedAfterFailedRollback = restoreCommittedDebitState();
+                    if (!debitPreservedAfterFailedRollback) {
+                        rollbackFailures.add(new IllegalStateException(
+                            "Could not re-establish every committed EMC debit after partial compensation; item delivery is unsafe."));
+                    }
                     return false;
                 }
             }
             rolledBack = true;
+            return true;
+        }
+
+        /** Re-debits any amount restored before a later compensation failed. */
+        private boolean restoreCommittedDebitState() {
+            long[] currentBalances = new long[committedChanges.size()];
+            for (int index = 0; index < committedChanges.size(); index++) {
+                Change change = committedChanges.get(index);
+                try {
+                    long current = change.source.readBalance();
+                    if (current < change.after || current > change.before) {
+                        rollbackFailures.add(new IllegalStateException(
+                            "Source left the safe compensation range: " + change.source.description()
+                                + "; debitAfter=" + change.after + ", current=" + current
+                                + ", debitBefore=" + change.before));
+                        return false;
+                    }
+                    currentBalances[index] = current;
+                } catch (RuntimeException error) {
+                    rollbackFailures.add(error);
+                    return false;
+                }
+            }
+
+            for (int index = 0; index < committedChanges.size(); index++) {
+                Change change = committedChanges.get(index);
+                long current = currentBalances[index];
+                long toReDebit = current - change.after;
+                if (toReDebit == 0L) {
+                    continue;
+                }
+                try {
+                    long reported = change.source.extract(toReDebit, current);
+                    long after = change.source.readBalance();
+                    if (reported != toReDebit || after != change.after) {
+                        rollbackFailures.add(new IllegalStateException(
+                            "Could not re-establish exact committed debit at " + change.source.description()
+                                + "; requested=" + toReDebit + ", reported=" + reported
+                                + ", expectedAfter=" + change.after + ", actualAfter=" + after));
+                        return false;
+                    }
+                } catch (RuntimeException error) {
+                    rollbackFailures.add(new IllegalStateException(
+                        "Re-debit failed after partial compensation at " + change.source.description(), error));
+                    return false;
+                }
+            }
+
+            for (Change change : committedChanges) {
+                try {
+                    if (change.source.readBalance() != change.after) {
+                        rollbackFailures.add(new IllegalStateException(
+                            "Committed debit did not return to its exact post-debit balance: "
+                                + change.source.description()));
+                        return false;
+                    }
+                } catch (RuntimeException error) {
+                    rollbackFailures.add(error);
+                    return false;
+                }
+            }
             return true;
         }
     }
