@@ -469,9 +469,10 @@ public class NetworkTransmutationEvents {
                 try {
                     IKnowledgeProvider provider =
                         player.getCapability(ProjectEAPI.KNOWLEDGE_CAPABILITY, null);
-                    if (provider == null || provider.hasFullKnowledge()) {
-                        // Keep the ledger and retry later. Full-knowledge mode prevents
-                        // ProjectE from removing individual entries.
+                    if (provider == null || !isSafeTemporaryKnowledgeProvider(provider)
+                        || provider.hasFullKnowledge()) {
+                        // Keep the ledger and retry later. Never call cleanup methods
+                        // on a custom provider whose behavior has not been audited.
                         return;
                     }
 
@@ -595,6 +596,14 @@ public class NetworkTransmutationEvents {
         if (provider == null) {
             return; // Keep the recovery ledger until the capability is available.
         }
+        if (!isSafeTemporaryKnowledgeProvider(provider)) {
+            ProjectEStorageBridge.LOGGER.error(
+                "Temporary knowledge cleanup refused an unaudited ProjectE provider for player {}; "
+                    + "the recovery ledger was retained.",
+                player.getUniqueID()
+            );
+            return;
+        }
 
         // Persist each successful removal separately. Otherwise one failed removal
         // leaves already-cleaned entries in the journal, and a later retry can erase
@@ -663,7 +672,8 @@ public class NetworkTransmutationEvents {
         }
 
         IKnowledgeProvider provider = player.getCapability(ProjectEAPI.KNOWLEDGE_CAPABILITY, null);
-        if (provider == null || !provider.hasKnowledge(stack)
+        if (provider == null || !isSafeTemporaryKnowledgeProvider(provider)
+            || !provider.hasKnowledge(stack)
             || containsEquivalentKnowledge(session.addedKnowledge, stack)) {
             return;
         }
