@@ -180,6 +180,16 @@ public class InsertMessageTransformerTest {
         org.junit.Assert.assertTrue("Resolved item must be stored back into the JEI recipe candidate slot",
             candidateStoreIndex > virtualResolutionIndex);
 
+        // Structural hook-count assertions alone cannot detect operand-stack mistakes.
+        // Run ASM's data-flow verifier over the transformed real SSN method so an
+        // extra POP or a missing resolver argument fails in CI before a client test.
+        for (Object methodObject : node.methods) {
+            MethodNode method = (MethodNode) methodObject;
+            if ("run".equals(method.name) && "()V".equals(method.desc)) {
+                new Analyzer<BasicValue>(new BasicVerifier()).analyze(node.name, method);
+            }
+        }
+
         assertSame("JEI RecipeMessage transformation must be idempotent", transformed,
             transformer.transform(JEI_RECIPE_TARGET.replace('/', '.'),
                 JEI_RECIPE_TARGET.replace('/', '.'), transformed));

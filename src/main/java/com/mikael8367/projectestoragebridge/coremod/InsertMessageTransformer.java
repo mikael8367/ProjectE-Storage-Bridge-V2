@@ -455,8 +455,12 @@ public final class InsertMessageTransformer implements IClassTransformer {
             resolve.add(new org.objectweb.asm.tree.InsnNode(Opcodes.ICONST_0));
             resolve.add(new MethodInsnNode(Opcodes.INVOKESTATIC, VIRTUAL_HOOK_OWNER,
                 "resolveVirtualRequest", resolverDescriptor, false));
+            // request() leaves its physical result on the operand stack. It is
+            // consumed as the first resolver argument; after storing the resolved
+            // result, reload it for the original ASTORE candidateLocal instruction.
+            // An extra POP here underflows the operand stack and VerifyError-disconnects
+            // clients as soon as the JEI transfer packet is handled.
             resolve.add(new VarInsnNode(Opcodes.ASTORE, temporaryLocal));
-            resolve.add(new org.objectweb.asm.tree.InsnNode(Opcodes.POP));
             resolve.add(new VarInsnNode(Opcodes.ALOAD, temporaryLocal));
             target.instructions.insert(requestCall, resolve);
 
