@@ -444,11 +444,17 @@ public final class VirtualKnowledgeNetworkHooks {
                     debitResult, provider, player, totalEmcBefore,
                     "aggregate EMC read failed after virtual withdrawal"
                 );
+                if (debitResult.isDebitPreservedAfterFailedRollback()) {
+                    // Compensation was attempted but its partial mutation was
+                    // reversed exactly; the original full debit is still present.
+                    logWarn("Aggregate EMC read failed, but every source returned to its exact committed-debit balance. Delivering the already-paid virtual item once.", readError);
+                    return result;
+                }
                 logWarn("Uncertain virtual withdrawal: cannot read aggregate EMC after verified source debits; player="
                     + player.getName() + ", item=" + template + ", virtualCount=" + amount
                     + ", expectedCost=" + totalCost + ", EMC before=" + totalEmcBefore
                     + ", sourceRollbackVerified=" + sourcesRestored
-                    + ". No virtual item was delivered.", readError);
+                    + ". No virtual item was delivered. Inspect EMC before retrying.", readError);
                 return physicalResult;
             }
 
@@ -459,11 +465,15 @@ public final class VirtualKnowledgeNetworkHooks {
                     debitResult, provider, player, totalEmcBefore,
                     "aggregate EMC delta mismatch after virtual withdrawal"
                 );
+                if (debitResult.isDebitPreservedAfterFailedRollback()) {
+                    logWarn("Aggregate EMC delta mismatch persisted, but selected EMC sources are back at their exact committed-debit balances. Delivering the already-paid virtual item once.");
+                    return result;
+                }
                 logWarn("Uncertain virtual withdrawal: verified source debits but aggregate EMC delta differs; player="
                     + player.getName() + ", item=" + template + ", virtualCount=" + amount
                     + ", expectedCost=" + totalCost + ", EMC before=" + totalEmcBefore
                     + ", EMC after=" + totalEmcAfter + ", sourceRollbackVerified="
-                    + sourcesRestored + ". No virtual item was delivered.");
+                    + sourcesRestored + ". No virtual item was delivered; inspect EMC before retrying.");
                 return physicalResult;
             }
 
@@ -652,6 +662,22 @@ public final class VirtualKnowledgeNetworkHooks {
 
     private static boolean setCraftingSlotVerified(InventoryCrafting matrix, int slot, ItemStack expected) {
         ItemStack target = expected == null || expected.isEmpty() ? ItemStack.EMPTY : expected.copy();
+        try {
+            // InventoryCraftingNetwork stores the same ItemStack reference before
+            // firing onCraftMatrixChanged. Mutate a compatible live reference first
+            // so a callback exception cannot leave an older, larger duplicate stack.
+            ItemStack live = matrix.getStackInSlot(slot);
+            if (live != null && !live.isEmpty()) {
+                if (target.isEmpty()) {
+                    live.setCount(0);
+                } else if (ItemHandlerHelper.canItemStacksStack(live, target)) {
+                    live.setCount(target.getCount());
+                }
+            }
+        } catch (RuntimeException prepareError) {
+            logWarn("Could not prepare SSN crafting slot " + slot + " for a verified update.", prepareError);
+            return false;
+        }
         try {
             matrix.setInventorySlotContents(slot, target);
         } catch (RuntimeException setError) {
@@ -1260,8 +1286,8 @@ public final class VirtualKnowledgeNetworkHooks {
                 logWarn("Virtual EMC compensation diagnostic (" + context + "): "
                     + failure.getMessage(), failure);
             }
-            logWarn("Virtual EMC source rollback was not verified (" + context
-                + "). No item was issued and no source was overwritten.");
+            logWarn("Virtual EMC source rollback did not complete (" + context
+                + "). Check the debit receipt to determine whether the original debit was exactly re-established before any item delivery.");
             syncProviderSafely(provider, player, "after an unverified virtual EMC compensation");
             return false;
         }
