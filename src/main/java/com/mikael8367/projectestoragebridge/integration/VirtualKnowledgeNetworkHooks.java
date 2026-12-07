@@ -187,7 +187,7 @@ public final class VirtualKnowledgeNetworkHooks {
         return !hasTag && !emcHolder && !hasForgeCaps;
     }
 
-    private static boolean hasForgeCapabilityPayload(ItemStack stack) {
+    static boolean hasForgeCapabilityPayload(ItemStack stack) {
         if (stack == null || stack.isEmpty()) {
             return false;
         }
@@ -197,6 +197,16 @@ public final class VirtualKnowledgeNetworkHooks {
             logWarn("Could not inspect item capabilities; treating the stack as capability-bearing.", error);
             return true;
         }
+    }
+
+    static boolean canSafelyMergePhysicalStacks(ItemStack existing, ItemStack incoming) {
+        return existing != null && !existing.isEmpty()
+            && incoming != null && !incoming.isEmpty()
+            && !(existing.getItem() instanceof IItemEmc)
+            && !(incoming.getItem() instanceof IItemEmc)
+            && !hasForgeCapabilityPayload(existing)
+            && !hasForgeCapabilityPayload(incoming)
+            && ItemHandlerHelper.canItemStacksStack(existing, incoming);
     }
 
     static boolean canSafelyMergePlayerInventoryStacks(ItemStack existing, ItemStack incoming) {
