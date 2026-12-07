@@ -33,6 +33,8 @@ public final class InsertMessageTransformer implements IClassTransformer {
         "mrriegel.storagenetwork.gui.ContainerNetworkBase";
     private static final String REQUEST_TARGET =
         "mrriegel.storagenetwork.network.RequestMessage";
+    private static final String JEI_RECIPE_TARGET =
+        "mrriegel.storagenetwork.network.RecipeMessage$1";
     private static final String TILE_MASTER_TARGET =
         "mrriegel.storagenetwork.block.master.TileMaster";
 
@@ -76,6 +78,9 @@ public final class InsertMessageTransformer implements IClassTransformer {
 
         if (matches(REQUEST_TARGET, name, transformedName)) {
             return transformRequestMessage(basicClass);
+        }
+        if (matches(JEI_RECIPE_TARGET, name, transformedName)) {
+            return transformJeiRecipeMessage(basicClass);
         }
         if (matches(TILE_MASTER_TARGET, name, transformedName)) {
             return transformTileMasterStackMerge(basicClass);
@@ -315,6 +320,150 @@ public final class InsertMessageTransformer implements IClassTransformer {
             return writeClass(node);
         } catch (Throwable error) {
             log("Could not transform SSN RequestMessage: " + error);
+            return basicClass;
+        }
+    }
+
+
+    /**
+     * SSN 2.0.1 handles JEI's "+" button in RecipeMessage, independently of its
+     * normal RequestMessage click path. The recipe handler asks TileMaster for
+     * physical stock directly, so ProjectE-backed virtual stock is otherwise
+     * visible in the terminal but cannot be moved into the 3x3 crafting matrix.
+     *
+     * Resolve only the missing ingredient after SSN's physical request. Passing
+     * ctrl=true deliberately limits each recipe slot to exactly one virtual item;
+     * the existing ProjectE debit and verification path remains authoritative.
+     */
+    private static byte[] transformJeiRecipeMessage(byte[] basicClass) {
+        try {
+            ClassNode node = new ClassNode();
+            new ClassReader(basicClass).accept(node, ClassReader.EXPAND_FRAMES);
+
+            FieldNode playerField = null;
+            int playerFields = 0;
+            for (Object fieldObject : node.fields) {
+                FieldNode field = (FieldNode) fieldObject;
+                if ("val$player".equals(field.name)) {
+                    playerFields++;
+                    playerField = field;
+                }
+            }
+            if (playerFields != 1 || playerField == null
+                || (playerField.access & Opcodes.ACC_STATIC) != 0
+                || !"Lnet/minecraft/entity/player/EntityPlayerMP;".equals(playerField.desc)) {
+                log("SSN JEI RecipeMessage captured player field was missing or ambiguous; JEI hook skipped.");
+                return basicClass;
+            }
+
+            MethodNode target = null;
+            int runMethods = 0;
+            for (Object methodObject : node.methods) {
+                MethodNode method = (MethodNode) methodObject;
+                if ("run".equals(method.name) && "()V".equals(method.desc)) {
+                    target = method;
+                    runMethods++;
+                }
+            }
+            if (runMethods != 1 || target == null || target.localVariables == null) {
+                log("SSN JEI RecipeMessage run method or local-variable table was missing; JEI hook skipped.");
+                return basicClass;
+            }
+
+            MethodInsnNode requestCall = null;
+            int requestCalls = 0;
+            int existingHooks = 0;
+            for (AbstractInsnNode instruction : target.instructions.toArray()) {
+                if (!(instruction instanceof MethodInsnNode)) {
+                    continue;
+                }
+                MethodInsnNode call = (MethodInsnNode) instruction;
+                if (TILE_MASTER.equals(call.owner) && "request".equals(call.name)
+                    && call.desc.endsWith(")Lnet/minecraft/item/ItemStack;")) {
+                    requestCalls++;
+                    requestCall = call;
+                }
+                if (VIRTUAL_HOOK_OWNER.equals(call.owner)
+                    && "resolveVirtualRequest".equals(call.name)) {
+                    existingHooks++;
+                }
+            }
+
+            if (requestCalls == 1 && existingHooks == 1) {
+                return basicClass;
+            }
+            if (requestCalls != 1 || existingHooks != 0 || requestCall == null) {
+                log("SSN JEI RecipeMessage bytecode mismatch (physicalRequests="
+                    + requestCalls + ", virtualHooks=" + existingHooks + "); class left untouched.");
+                return basicClass;
+            }
+
+            int masterLocal = -1;
+            int candidateLocal = -1;
+            int masterMatches = 0;
+            int candidateMatches = 0;
+            for (Object localObject : target.localVariables) {
+                LocalVariableNode local = (LocalVariableNode) localObject;
+                boolean inScope = isBefore(local.start, requestCall)
+                    && isBefore(requestCall, local.end);
+                if (!inScope) {
+                    continue;
+                }
+                if ("master".equals(local.name) && TILE_MASTER_DESC.equals(local.desc)) {
+                    masterLocal = local.index;
+                    masterMatches++;
+                }
+                if ("stackCurrent".equals(local.name)
+                    && "Lnet/minecraft/item/ItemStack;".equals(local.desc)) {
+                    candidateLocal = local.index;
+                    candidateMatches++;
+                }
+            }
+
+            if (masterMatches != 1 || candidateMatches != 1
+                || masterLocal < 0 || candidateLocal < 0) {
+                log("SSN JEI RecipeMessage master/candidate locals were missing or ambiguous; class left untouched.");
+                return basicClass;
+            }
+
+            AbstractInsnNode next = requestCall.getNext();
+            while (next != null && (next.getType() == AbstractInsnNode.LABEL
+                || next.getType() == AbstractInsnNode.LINE
+                || next.getType() == AbstractInsnNode.FRAME)) {
+                next = next.getNext();
+            }
+            if (!(next instanceof VarInsnNode) || next.getOpcode() != Opcodes.ASTORE
+                || ((VarInsnNode) next).var != candidateLocal) {
+                log("SSN JEI RecipeMessage physical request result was not stored in the expected candidate local; class left untouched.");
+                return basicClass;
+            }
+
+            int temporaryLocal = target.maxLocals++;
+            String resolverDescriptor =
+                "(Lnet/minecraft/item/ItemStack;Lnet/minecraft/entity/player/EntityPlayerMP;"
+                    + TILE_MASTER_DESC + "Lnet/minecraft/item/ItemStack;IZZ)"
+                    + "Lnet/minecraft/item/ItemStack;";
+
+            InsnList resolve = new InsnList();
+            resolve.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            resolve.add(new FieldInsnNode(Opcodes.GETFIELD, node.name,
+                playerField.name, playerField.desc));
+            resolve.add(new VarInsnNode(Opcodes.ALOAD, masterLocal));
+            resolve.add(new VarInsnNode(Opcodes.ALOAD, candidateLocal));
+            resolve.add(new org.objectweb.asm.tree.InsnNode(Opcodes.ICONST_0));
+            resolve.add(new org.objectweb.asm.tree.InsnNode(Opcodes.ICONST_1));
+            resolve.add(new org.objectweb.asm.tree.InsnNode(Opcodes.ICONST_0));
+            resolve.add(new MethodInsnNode(Opcodes.INVOKESTATIC, VIRTUAL_HOOK_OWNER,
+                "resolveVirtualRequest", resolverDescriptor, false));
+            resolve.add(new VarInsnNode(Opcodes.ASTORE, temporaryLocal));
+            resolve.add(new org.objectweb.asm.tree.InsnNode(Opcodes.POP));
+            resolve.add(new VarInsnNode(Opcodes.ALOAD, temporaryLocal));
+            target.instructions.insert(requestCall, resolve);
+
+            log("SSN JEI RecipeMessage ProjectE virtual-ingredient hook installed.");
+            return writeClass(node);
+        } catch (Throwable error) {
+            log("Could not transform SSN JEI RecipeMessage: " + error);
             return basicClass;
         }
     }

@@ -26,6 +26,8 @@ public class InsertMessageTransformerTest {
         "mrriegel/storagenetwork/gui/ContainerNetworkBase";
     private static final String REQUEST_TARGET =
         "mrriegel/storagenetwork/network/RequestMessage";
+    private static final String JEI_RECIPE_TARGET =
+        "mrriegel/storagenetwork/network/RecipeMessage$1";
     private static final String TILE_MASTER_TARGET =
         "mrriegel/storagenetwork/block/master/TileMaster";
     private static final String TILE_MASTER =
@@ -101,6 +103,86 @@ public class InsertMessageTransformerTest {
             resolveIndex < finalEmptyCheckIndex);
         org.junit.Assert.assertTrue("resolver must run before the network refresh list is built",
             finalEmptyCheckIndex < refreshListIndex);
+    }
+
+
+    @Test
+    public void transformsTheActualSimpleStorageNetworkJeiRecipeTransferHandler() throws Exception {
+        byte[] original = readDependencyClass(JEI_RECIPE_TARGET + ".class");
+        InsertMessageTransformer transformer = new InsertMessageTransformer();
+        byte[] transformed = transformer.transform(
+            JEI_RECIPE_TARGET.replace('/', '.'), JEI_RECIPE_TARGET.replace('/', '.'), original
+        );
+
+        assertNotSame("SSN JEI RecipeMessage must receive the ProjectE virtual-ingredient hook",
+            original, transformed);
+
+        ClassNode node = new ClassNode();
+        new ClassReader(transformed).accept(node, 0);
+        int physicalRequests = 0;
+        int virtualResolutions = 0;
+        int physicalRequestIndex = -1;
+        int virtualResolutionIndex = -1;
+        int candidateStoreIndex = -1;
+        int index = 0;
+        int candidateLocal = -1;
+
+        for (Object methodObject : node.methods) {
+            MethodNode method = (MethodNode) methodObject;
+            if (!"run".equals(method.name) || !"()V".equals(method.desc)) {
+                continue;
+            }
+            if (method.localVariables != null) {
+                for (Object localObject : method.localVariables) {
+                    org.objectweb.asm.tree.LocalVariableNode local =
+                        (org.objectweb.asm.tree.LocalVariableNode) localObject;
+                    if ("stackCurrent".equals(local.name)
+                        && ITEM_STACK_DESC.equals(local.desc)) {
+                        candidateLocal = local.index;
+                    }
+                }
+            }
+
+            for (AbstractInsnNode instruction : method.instructions.toArray()) {
+                if (instruction instanceof MethodInsnNode) {
+                    MethodInsnNode call = (MethodInsnNode) instruction;
+                    if (TILE_MASTER.equals(call.owner) && "request".equals(call.name)) {
+                        physicalRequests++;
+                        physicalRequestIndex = index;
+                    }
+                    if (VIRTUAL_HOOK_OWNER.equals(call.owner)
+                        && "resolveVirtualRequest".equals(call.name)) {
+                        virtualResolutions++;
+                        virtualResolutionIndex = index;
+                        org.junit.Assert.assertTrue(
+                            "JEI hook must use the existing EMC-backed resolver",
+                            call.desc.contains("Lnet/minecraft/entity/player/EntityPlayerMP;")
+                                && call.desc.contains("Lmrriegel/storagenetwork/block/master/TileMaster;")
+                                && call.desc.endsWith("IZZ)Lnet/minecraft/item/ItemStack;")
+                        );
+                    }
+                }
+                if (instruction instanceof org.objectweb.asm.tree.VarInsnNode
+                    && instruction.getOpcode() == Opcodes.ASTORE
+                    && candidateLocal >= 0
+                    && ((org.objectweb.asm.tree.VarInsnNode) instruction).var == candidateLocal
+                    && virtualResolutionIndex >= 0 && index > virtualResolutionIndex) {
+                    candidateStoreIndex = index;
+                }
+                index++;
+            }
+        }
+
+        assertEquals("JEI transfer should contain one physical SSN request site", 1, physicalRequests);
+        assertEquals("JEI transfer should resolve each missing candidate through the bridge", 1, virtualResolutions);
+        org.junit.Assert.assertTrue("Virtual EMC resolution must run after SSN physical extraction",
+            physicalRequestIndex >= 0 && physicalRequestIndex < virtualResolutionIndex);
+        org.junit.Assert.assertTrue("Resolved item must be stored back into the JEI recipe candidate slot",
+            candidateStoreIndex > virtualResolutionIndex);
+
+        assertSame("JEI RecipeMessage transformation must be idempotent", transformed,
+            transformer.transform(JEI_RECIPE_TARGET.replace('/', '.'),
+                JEI_RECIPE_TARGET.replace('/', '.'), transformed));
     }
 
     @Test
