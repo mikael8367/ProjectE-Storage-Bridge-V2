@@ -747,7 +747,7 @@ public final class VirtualKnowledgeNetworkHooks {
             if (live != null && !live.isEmpty()) {
                 if (target.isEmpty()) {
                     live.setCount(0);
-                } else if (ItemHandlerHelper.canItemStacksStack(live, target)) {
+                } else if (sameExactSerializedVariant(live, target)) {
                     live.setCount(target.getCount());
                 }
             }
