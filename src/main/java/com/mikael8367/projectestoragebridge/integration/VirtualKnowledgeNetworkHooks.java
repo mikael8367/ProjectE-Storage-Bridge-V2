@@ -91,7 +91,7 @@ public final class VirtualKnowledgeNetworkHooks {
 
             List<ItemStack> candidates = bucketFor(buckets, stackToAdd);
             for (ItemStack existing : candidates) {
-                if (ItemHandlerHelper.canItemStacksStack(stackToAdd, existing)) {
+                if (canSafelyMergePhysicalStacks(existing, stackToAdd)) {
                     existing.setCount(VirtualKnowledgeStackMath.saturatedAdd(
                         existing.getCount(), stackToAdd.getCount()
                     ));
