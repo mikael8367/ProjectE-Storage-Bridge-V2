@@ -97,6 +97,21 @@ public class VirtualKnowledgeStackListTest {
     }
 
     @Test
+    public void physicalCountReconciliationRequiresExactItemMetadataAndNbt() {
+        ItemStack expected = new ItemStack(Items.DIAMOND, 1);
+        ItemStack same = expected.copy();
+        ItemStack different = new ItemStack(Items.DIAMOND, 1);
+        NBTTagCompound data = new NBTTagCompound();
+        data.setString("variant", "different");
+        different.setTagCompound(data);
+
+        org.junit.Assert.assertTrue(VirtualKnowledgeNetworkHooks.sameExactPhysicalVariant(expected, same));
+        org.junit.Assert.assertFalse(VirtualKnowledgeNetworkHooks.sameExactPhysicalVariant(expected, different));
+        org.junit.Assert.assertFalse(VirtualKnowledgeNetworkHooks.sameExactPhysicalVariant(
+            expected, new ItemStack(Items.GOLD_INGOT)));
+    }
+
+    @Test
     public void physicalMergeRejectsEmcHolderStacksAndAcceptsPlainStacks() {
         ItemStack plainFirst = new ItemStack(Items.DIAMOND, 2);
         ItemStack plainSecond = new ItemStack(Items.DIAMOND, 3);
