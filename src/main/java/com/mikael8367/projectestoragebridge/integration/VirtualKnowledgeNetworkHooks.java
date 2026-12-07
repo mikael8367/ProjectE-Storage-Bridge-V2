@@ -527,12 +527,9 @@ public final class VirtualKnowledgeNetworkHooks {
         }
         IStorageContainer container = (IStorageContainer) player.openContainer;
         TileMaster master = container.getTileMaster();
-        if (master == null) {
-            return;
-        }
         InventoryCrafting matrix = container.getCraftMatrix();
-        if (matrix == null || matrix.getSizeInventory() < 9) {
-            logWarn("Could not inspect the SSN crafting matrix during clear; leaving the original matrix untouched.");
+        if (master == null || matrix == null || matrix.getSizeInventory() < 9) {
+            logWarn("Could not inspect the SSN crafting matrix during clear; leaving it untouched.");
             return;
         }
         boolean bridgeNetwork = TileGreenStorageCable.networkContainsBridgeCable(master);
@@ -549,20 +546,55 @@ public final class VirtualKnowledgeNetworkHooks {
                 continue;
             }
 
-            ItemStack snapshot = current.copy();
-            final int remaining;
+            final ItemStack snapshot = current.copy();
+            final ItemStackMatcher matcher = new ItemStackMatcher(snapshot.copy(), true, false, true);
+            final int stockBefore;
             try {
-                remaining = master.insertStack(snapshot.copy(), false);
-            } catch (RuntimeException insertError) {
-                // The network may have partially accepted before throwing. Do not
-                // issue a second copy or invoke SSN's original insertion again.
-                logWarn("SSN storage insertion was ambiguous while clearing crafting slot " + slot
-                    + "; the matrix item was left in place to avoid duplication.", insertError);
+                stockBefore = getExactPhysicalStockCount(master, matcher);
+            } catch (RuntimeException countError) {
+                logWarn("Could not snapshot SSN storage before clearing crafting slot " + slot
+                    + "; the item was not inserted into storage.", countError);
+                if (bridgeNetwork) {
+                    ItemStack pending = returnCraftingRemainderToPlayer(player, snapshot);
+                    if (!pending.isEmpty()) {
+                        setCraftingSlotVerified(matrix, slot, pending);
+                    } else {
+                        setCraftingSlotVerified(matrix, slot, ItemStack.EMPTY);
+                    }
+                }
                 continue;
             }
+
+            int remaining = -1;
+            try {
+                remaining = master.insertStack(snapshot.copy(), false);
+                if (remaining < 0 || remaining > snapshot.getCount()) {
+                    logWarn("SSN returned an invalid remainder while clearing crafting slot " + slot
+                        + "; attempting exact stock reconciliation.");
+                    remaining = -1;
+                }
+            } catch (RuntimeException insertError) {
+                logWarn("SSN insertion threw while clearing crafting slot " + slot
+                    + "; measuring the physical network delta before returning any items.", insertError);
+            }
+
+            if (remaining < 0) {
+                try {
+                    int stockAfter = getExactPhysicalStockCount(master, matcher);
+                    long accepted = (long) stockAfter - stockBefore;
+                    if (accepted >= 0L && accepted <= snapshot.getCount()) {
+                        remaining = snapshot.getCount() - (int) accepted;
+                    }
+                } catch (RuntimeException verifyError) {
+                    logWarn("Could not verify SSN storage after an uncertain clear; slot " + slot
+                        + " was not given to another destination.", verifyError);
+                }
+            }
             if (remaining < 0 || remaining > snapshot.getCount()) {
-                logWarn("SSN returned an invalid remainder while clearing crafting slot " + slot
-                    + "; the matrix item was left in place.");
+                // Storage may have partially accepted the item. Keep the original
+                // matrix stack visible and never send a second copy to the player.
+                logWarn("Crafting clear outcome is uncertain for slot " + slot
+                    + "; no duplicate recovery copy was issued.");
                 continue;
             }
 
@@ -571,37 +603,24 @@ public final class VirtualKnowledgeNetworkHooks {
                 leftover = snapshot.copy();
                 leftover.setCount(remaining);
             }
-            if (!bridgeNetwork) {
-                // Preserve SSN's original behavior for networks without this bridge:
-                // return accepted items to storage and leave any remainder in place.
-                try {
-                    matrix.setInventorySlotContents(slot, leftover);
-                } catch (RuntimeException setError) {
-                    logWarn("Could not update SSN crafting slot " + slot + " after storage insertion.", setError);
-                }
+            if (!setCraftingSlotVerified(matrix, slot, leftover)) {
+                // The storage insertion has already happened. Do not issue any
+                // second copy if the matrix refuses to reflect its exact remainder.
+                logWarn("Could not verify crafting slot " + slot
+                    + " after SSN insertion; refusing a second item delivery.");
                 continue;
             }
 
-            try {
-                matrix.setInventorySlotContents(slot, leftover);
-            } catch (RuntimeException setError) {
-                // Insertion already happened. Do not give the same stack to the
-                // player when matrix state cannot be verified.
-                logWarn("Could not update SSN crafting slot " + slot + " after network insertion; refusing a second delivery.", setError);
-                continue;
-            }
-            if (!leftover.isEmpty()) {
-                boolean returned = returnCraftingRemainderToPlayer(player, leftover);
-                if (returned) {
-                    try {
-                        matrix.setInventorySlotContents(slot, ItemStack.EMPTY);
-                    } catch (RuntimeException clearError) {
-                        logWarn("Ingredient was returned to the player but SSN crafting slot " + slot
-                            + " could not be cleared; inspect the matrix before retrying.", clearError);
+            if (bridgeNetwork && !leftover.isEmpty()) {
+                ItemStack pending = returnCraftingRemainderToPlayer(player, leftover);
+                if (!pending.isEmpty()) {
+                    if (!setCraftingSlotVerified(matrix, slot, pending)) {
+                        logWarn("Some unaccepted crafting ingredients could not be returned or restored to slot "
+                            + slot + "; keep a backup of the world and inspect this slot.");
                     }
-                } else {
-                    logWarn("Could not verify delivery of the unaccepted ingredient from crafting slot "
-                        + slot + "; the remainder stays visible in the matrix.");
+                } else if (!setCraftingSlotVerified(matrix, slot, ItemStack.EMPTY)) {
+                    logWarn("Ingredients were delivered to the player but crafting slot " + slot
+                        + " could not be cleared; inspect the slot before another clear.");
                 }
             }
         }
@@ -615,6 +634,48 @@ public final class VirtualKnowledgeNetworkHooks {
                 logWarn("Could not refresh SSN after clearing its crafting matrix.", refreshError);
             }
         }
+    }
+
+    private static int getExactPhysicalStockCount(TileMaster master, ItemStackMatcher matcher) {
+        List<ItemStack> stacks = master.getStacks();
+        int total = 0;
+        if (stacks == null) {
+            throw new IllegalStateException("SSN returned a null physical stock list");
+        }
+        for (ItemStack stack : stacks) {
+            if (stack != null && !stack.isEmpty() && matcher.match(stack)) {
+                total = Math.addExact(total, stack.getCount());
+            }
+        }
+        return total;
+    }
+
+    private static boolean setCraftingSlotVerified(InventoryCrafting matrix, int slot, ItemStack expected) {
+        ItemStack target = expected == null || expected.isEmpty() ? ItemStack.EMPTY : expected.copy();
+        try {
+            matrix.setInventorySlotContents(slot, target);
+        } catch (RuntimeException setError) {
+            logWarn("Crafting matrix setter threw for slot " + slot + "; verifying its actual contents.", setError);
+        }
+        try {
+            ItemStack actual = matrix.getStackInSlot(slot);
+            return sameStackAndCount(actual, target);
+        } catch (RuntimeException readError) {
+            logWarn("Could not verify crafting matrix slot " + slot + " after updating it.", readError);
+            return false;
+        }
+    }
+
+    private static boolean sameStackAndCount(ItemStack first, ItemStack second) {
+        boolean firstEmpty = first == null || first.isEmpty();
+        boolean secondEmpty = second == null || second.isEmpty();
+        if (firstEmpty || secondEmpty) {
+            return firstEmpty == secondEmpty;
+        }
+        return first.getItem() == second.getItem()
+            && first.getMetadata() == second.getMetadata()
+            && first.getCount() == second.getCount()
+            && ItemStack.areItemStackTagsEqual(first, second);
     }
 
     /**
@@ -691,12 +752,20 @@ public final class VirtualKnowledgeNetworkHooks {
             logWarn("Virtual crafting restock was cancelled and EMC was restored because the matrix did not accept the ingredient.");
             return ItemStack.EMPTY;
         }
+        if (receipt != null && receipt.debit.wasRollbackAttempted()
+            && !receipt.debit.isDebitPreservedAfterFailedRollback()) {
+            logWarn("CRITICAL: EMC rollback partially changed one or more sources and the original debit could not be re-established. No item was delivered; reconcile the affected ProjectE EMC sources before retrying.");
+            return ItemStack.EMPTY;
+        }
 
         ItemStack remainder = virtualResult.copy();
         remainder.setCount(missing);
-        returnCraftingRemainderToPlayer(player, remainder);
+        ItemStack pending = returnCraftingRemainderToPlayer(player, remainder);
+        if (!pending.isEmpty() && !restoreCraftingRemainderToMatrix(matrix, matrixSlot, pending)) {
+            logWarn("CRITICAL: unplaced virtual crafting items could not be delivered to the player or restored to the crafting matrix.");
+        }
         logWarn("Crafting matrix accepted only " + placed + " of " + virtualResult.getCount()
-            + " virtual ingredient(s); the remainder was returned to the player and its EMC debit was retained.");
+            + " virtual ingredient(s); the unplaced remainder was handled without issuing a second copy.");
         return ItemStack.EMPTY;
     }
 
@@ -713,8 +782,11 @@ public final class VirtualKnowledgeNetworkHooks {
         if (missing > 0) {
             ItemStack remainder = result.copy();
             remainder.setCount(missing);
-            returnCraftingRemainderToPlayer(player, remainder);
-            logWarn("Physical crafting ingredient could not be fully placed in the matrix; the unplaced items were returned to the player.");
+            ItemStack pending = returnCraftingRemainderToPlayer(player, remainder);
+            if (!pending.isEmpty() && !restoreCraftingRemainderToMatrix(matrix, matrixSlot, pending)) {
+                logWarn("CRITICAL: unplaced physical crafting items could not be delivered or restored to the crafting matrix.");
+            }
+            logWarn("Physical crafting ingredient could not be fully placed; its exact remainder was returned or retained for recovery.");
         }
     }
 
@@ -764,32 +836,94 @@ public final class VirtualKnowledgeNetworkHooks {
         return Math.min(expected, Math.max(0, actual.getCount()));
     }
 
-    private static boolean returnCraftingRemainderToPlayer(EntityPlayerMP player, ItemStack remainder) {
-        if (player == null || remainder == null || remainder.isEmpty()) {
-            return true;
+    /**
+     * Delivers an item stack to the player's main inventory, then drops only the
+     * exact unaccepted remainder. The returned stack is never silently discarded.
+     */
+    private static ItemStack returnCraftingRemainderToPlayer(EntityPlayerMP player, ItemStack remainder) {
+        if (remainder == null || remainder.isEmpty()) {
+            return ItemStack.EMPTY;
         }
         ItemStack pending = remainder.copy();
-        try {
-            player.inventory.addItemStackToInventory(pending);
-        } catch (RuntimeException inventoryError) {
-            // The inventory callback may have partially accepted the stack. Do not
-            // drop a guessed copy after an exception because that could duplicate it.
-            logWarn("Could not verify delivery of an unplaced crafting ingredient to player inventory; no speculative drop was made.",
-                inventoryError);
-            return false;
+        if (player == null || player.world == null || player.world.isRemote) {
+            return pending;
         }
+
+        try {
+            int inventoryLimit = Math.max(1, player.inventory.getInventoryStackLimit());
+            for (int slot = 0; slot < player.inventory.mainInventory.size() && !pending.isEmpty(); slot++) {
+                ItemStack existing = player.inventory.mainInventory.get(slot);
+                if (existing == null || existing.isEmpty()
+                    || !ItemHandlerHelper.canItemStacksStack(existing, pending)) {
+                    continue;
+                }
+                int limit = Math.min(inventoryLimit, existing.getMaxStackSize());
+                int space = Math.max(0, limit - existing.getCount());
+                int moved = Math.min(space, pending.getCount());
+                if (moved > 0) {
+                    existing.grow(moved);
+                    pending.shrink(moved);
+                }
+            }
+            for (int slot = 0; slot < player.inventory.mainInventory.size() && !pending.isEmpty(); slot++) {
+                ItemStack existing = player.inventory.mainInventory.get(slot);
+                if (existing != null && !existing.isEmpty()) {
+                    continue;
+                }
+                int limit = Math.min(inventoryLimit, pending.getMaxStackSize());
+                int moved = Math.min(Math.max(1, limit), pending.getCount());
+                ItemStack placed = pending.copy();
+                placed.setCount(moved);
+                player.inventory.mainInventory.set(slot, placed);
+                pending.shrink(moved);
+            }
+            player.inventory.markDirty();
+            player.inventoryContainer.detectAndSendChanges();
+        } catch (RuntimeException inventoryError) {
+            // Direct slot writes above only decrement pending after a confirmed
+            // mutation; any unaccepted amount remains available for the drop attempt.
+            logWarn("Could not fully return a crafting ingredient to the player's inventory.", inventoryError);
+        }
+
         if (!pending.isEmpty()) {
             try {
-                if (player.dropItem(pending, false) == null) {
-                    logWarn("Could not spawn the remaining crafting ingredient after inventory delivery.");
-                    return false;
+                if (player.dropItem(pending.copy(), false) != null) {
+                    pending = ItemStack.EMPTY;
                 }
             } catch (RuntimeException dropError) {
-                logWarn("Could not drop the remaining crafting ingredient after inventory delivery.", dropError);
-                return false;
+                logWarn("Could not drop the remaining crafting ingredient; it remains queued for matrix recovery.", dropError);
             }
         }
-        return true;
+        return pending;
+    }
+
+    /** Restores an undelivered remainder into an empty or matching crafting slot. */
+    private static boolean restoreCraftingRemainderToMatrix(InventoryCrafting matrix, int slot, ItemStack remainder) {
+        if (matrix == null || remainder == null || remainder.isEmpty()
+            || slot < 0 || slot >= matrix.getSizeInventory()) {
+            return false;
+        }
+        try {
+            ItemStack current = matrix.getStackInSlot(slot);
+            ItemStack combined;
+            if (current == null || current.isEmpty()) {
+                combined = remainder.copy();
+            } else if (ItemHandlerHelper.canItemStacksStack(current, remainder)) {
+                combined = current.copy();
+                int capacity = Math.max(0, combined.getMaxStackSize() - combined.getCount());
+                int moved = Math.min(capacity, remainder.getCount());
+                if (moved != remainder.getCount()) {
+                    return false;
+                }
+                combined.grow(moved);
+            } else {
+                return false;
+            }
+            return setCraftingSlotVerified(matrix, slot, combined);
+        } catch (RuntimeException error) {
+            logWarn("Could not restore an undelivered ingredient to crafting slot " + slot + ".", error);
+            return false;
+        }
     }
 
     /**
