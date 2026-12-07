@@ -172,11 +172,19 @@ public final class VirtualKnowledgeNetworkHooks {
         // ProjectE EMCHelper.getEmcValue() calls IItemEmc.getStoredEmc() when
         // the stack has no StoredEMC tag. That is an arbitrary third-party callback,
         // so EMC-holder items must stay physical unless their callback is explicitly audited.
-        if (stack == null || stack.isEmpty() || stack.hasTagCompound()
-            || stack.getItem() instanceof IItemEmc) {
+        if (stack == null || stack.isEmpty()) {
             return false;
         }
-        return !hasForgeCapabilityPayload(stack);
+        boolean hasTag = stack.hasTagCompound();
+        boolean emcHolder = stack.getItem() instanceof IItemEmc;
+        if (!isSafeVirtualTemplateState(hasTag, emcHolder, false)) {
+            return false;
+        }
+        return isSafeVirtualTemplateState(hasTag, emcHolder, hasForgeCapabilityPayload(stack));
+    }
+
+    static boolean isSafeVirtualTemplateState(boolean hasTag, boolean emcHolder, boolean hasForgeCaps) {
+        return !hasTag && !emcHolder && !hasForgeCaps;
     }
 
     private static boolean hasForgeCapabilityPayload(ItemStack stack) {
