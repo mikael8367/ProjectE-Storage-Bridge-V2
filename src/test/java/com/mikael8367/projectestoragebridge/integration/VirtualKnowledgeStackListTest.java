@@ -3,6 +3,8 @@ package com.mikael8367.projectestoragebridge.integration;
 import net.minecraft.init.Bootstrap;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.Item;
+import moze_intel.projecte.api.item.IItemEmc;
 import net.minecraft.nbt.NBTTagCompound;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -95,6 +97,19 @@ public class VirtualKnowledgeStackListTest {
     }
 
     @Test
+    public void physicalMergeRejectsEmcHolderStacksAndAcceptsPlainStacks() {
+        ItemStack plainFirst = new ItemStack(Items.DIAMOND, 2);
+        ItemStack plainSecond = new ItemStack(Items.DIAMOND, 3);
+        org.junit.Assert.assertTrue(
+            VirtualKnowledgeNetworkHooks.canSafelyMergePhysicalStacks(plainFirst, plainSecond));
+
+        ItemStack emcFirst = new ItemStack(new EmcHolderItem(), 1);
+        ItemStack emcSecond = new ItemStack(emcFirst.getItem(), 1);
+        org.junit.Assert.assertFalse(
+            VirtualKnowledgeNetworkHooks.canSafelyMergePhysicalStacks(emcFirst, emcSecond));
+    }
+
+    @Test
     public void builderMergesVirtualStockIntoACopyOfPhysicalStock() {
         ItemStack physical = new ItemStack(Items.DIAMOND, 4);
         VirtualKnowledgeStackList.Builder builder =
@@ -159,5 +174,12 @@ public class VirtualKnowledgeStackListTest {
 
         assertEquals(1, builder.getStacks().size());
         assertEquals(5, builder.getStacks().get(0).getCount());
+    }
+
+    private static final class EmcHolderItem extends Item implements IItemEmc {
+        @Override public long getStoredEmc(ItemStack stack) { return 0L; }
+        @Override public long getMaximumEmc(ItemStack stack) { return 1L; }
+        @Override public long addEmc(ItemStack stack, long amount) { return amount; }
+        @Override public long extractEmc(ItemStack stack, long amount) { return amount; }
     }
 }
