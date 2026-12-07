@@ -12,6 +12,9 @@ import org.objectweb.asm.tree.FieldNode;
 import org.objectweb.asm.tree.InsnList;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.LabelNode;
+import org.objectweb.asm.tree.JumpInsnNode;
+import org.objectweb.asm.tree.InsnNode;
 import org.objectweb.asm.tree.LocalVariableNode;
 import org.objectweb.asm.tree.VarInsnNode;
 
@@ -37,6 +40,8 @@ public final class InsertMessageTransformer implements IClassTransformer {
         "mrriegel.storagenetwork.network.RecipeMessage$1";
     private static final String CRAFTING_RESTOCK_TARGET =
         "mrriegel.storagenetwork.gui.ContainerNetworkBase$SlotCraftingNetwork";
+    private static final String CLEAR_RECIPE_TARGET =
+        "mrriegel.storagenetwork.network.ClearRecipeMessage";
     private static final String TILE_MASTER_TARGET =
         "mrriegel.storagenetwork.block.master.TileMaster";
 
@@ -88,6 +93,9 @@ public final class InsertMessageTransformer implements IClassTransformer {
         if (matches(CRAFTING_RESTOCK_TARGET, name, transformedName)) {
             return transformCraftingRestock(basicClass);
         }
+        if (matches(CLEAR_RECIPE_TARGET, name, transformedName)) {
+            return transformClearRecipeMessage(basicClass);
+        }
         if (matches(TILE_MASTER_TARGET, name, transformedName)) {
             return transformTileMasterStackMerge(basicClass);
         }
@@ -113,6 +121,65 @@ public final class InsertMessageTransformer implements IClassTransformer {
         }
 
         return basicClass;
+    }
+
+    /**
+     * SSN clears the request-table matrix before JEI fills a different recipe and
+     * when the terminal's X button is pressed. Its native clear routine only
+     * reinserts physical network stock, so EMC-created ingredients remain behind.
+     * Let the bridge return unaccepted ingredients to the player instead.
+     */
+    private static byte[] transformClearRecipeMessage(byte[] basicClass) {
+        try {
+            ClassNode node = new ClassNode();
+            new ClassReader(basicClass).accept(node, ClassReader.EXPAND_FRAMES);
+            final String descriptor = "(Lnet/minecraft/entity/player/EntityPlayerMP;Z)V";
+            MethodNode target = null;
+            int matches = 0;
+            int existingHooks = 0;
+            for (Object methodObject : node.methods) {
+                MethodNode method = (MethodNode) methodObject;
+                if ("clearContainerRecipe".equals(method.name) && descriptor.equals(method.desc)
+                    && (method.access & Opcodes.ACC_STATIC) != 0) {
+                    target = method;
+                    matches++;
+                    for (AbstractInsnNode instruction : method.instructions.toArray()) {
+                        if (instruction instanceof MethodInsnNode) {
+                            MethodInsnNode call = (MethodInsnNode) instruction;
+                            if (VIRTUAL_HOOK_OWNER.equals(call.owner)
+                                && "clearBridgeCraftingRecipe".equals(call.name)) {
+                                existingHooks++;
+                            }
+                        }
+                    }
+                }
+            }
+            if (matches != 1 || target == null || existingHooks > 1) {
+                log("SSN ClearRecipeMessage clearContainerRecipe method was missing or ambiguous; clear hook skipped.");
+                return basicClass;
+            }
+            if (existingHooks == 1) {
+                return basicClass;
+            }
+
+            LabelNode useOriginal = new LabelNode();
+            InsnList hook = new InsnList();
+            hook.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            hook.add(new VarInsnNode(Opcodes.ILOAD, 1));
+            hook.add(new MethodInsnNode(Opcodes.INVOKESTATIC, VIRTUAL_HOOK_OWNER,
+                "clearBridgeCraftingRecipe",
+                "(Lnet/minecraft/entity/player/EntityPlayerMP;Z)Z", false));
+            hook.add(new JumpInsnNode(Opcodes.IFEQ, useOriginal));
+            hook.add(new InsnNode(Opcodes.RETURN));
+            hook.add(useOriginal);
+            target.instructions.insert(hook);
+
+            log("SSN recipe clear now safely returns unaccepted bridge ingredients to the player.");
+            return writeClass(node);
+        } catch (Throwable error) {
+            log("Could not transform SSN ClearRecipeMessage: " + error);
+            return basicClass;
+        }
     }
 
     /**
