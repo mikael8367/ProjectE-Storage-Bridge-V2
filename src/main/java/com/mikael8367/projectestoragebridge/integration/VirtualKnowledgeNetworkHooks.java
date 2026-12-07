@@ -1088,6 +1088,9 @@ public final class VirtualKnowledgeNetworkHooks {
         return isTrustedProjectEDefaultProviderClass(providerClass) && areEmcSlotsSafe(inputs);
     }
 
+    static boolean isValidKleinStarMetadataAndCount(int metadata, int count) {
+        return metadata >= 0 && metadata < KleinStar.EnumKleinTier.values().length && count == 1;
+    }
     static boolean areEmcSlotsSafe(IItemHandler inputs) {
         if (inputs == null) {
             return false;
@@ -1102,9 +1105,20 @@ public final class VirtualKnowledgeNetworkHooks {
                 if (stack == null) {
                     return false;
                 }
-                if (!stack.isEmpty() && stack.getItem() instanceof IItemEmc
-                    && !isTrustedKleinStarClass(stack.getItem().getClass())) {
-                    return false;
+                if (!stack.isEmpty() && stack.getItem() instanceof IItemEmc) {
+                    if (!isTrustedKleinStarClass(stack.getItem().getClass())
+                        || !isValidKleinStarMetadataAndCount(stack.getMetadata(), stack.getCount())) {
+                        return false;
+                    }
+                    // Only the exact audited ProjectE KleinStar implementation is
+                    // allowed through this gate; validate its stored value against
+                    // the safe metadata-indexed capacity before any debit is planned.
+                    KleinStar star = (KleinStar) stack.getItem();
+                    long stored = star.getStoredEmc(stack);
+                    long maximum = star.getMaximumEmc(stack);
+                    if (stored < 0L || maximum < 0L || stored > maximum) {
+                        return false;
+                    }
                 }
             }
             return true;
@@ -1143,9 +1157,15 @@ public final class VirtualKnowledgeNetworkHooks {
         }
 
         private boolean isVerifiedKleinStar(ItemStack live) {
-            return live != null && !live.isEmpty()
-                && isTrustedKleinStarClass(live.getItem().getClass())
-                && live.getItem() == originalStack.getItem();
+            if (live == null || live.isEmpty() || live.getItem() != originalStack.getItem()
+                || !isTrustedKleinStarClass(live.getItem().getClass())
+                || !isValidKleinStarMetadataAndCount(live.getMetadata(), live.getCount())) {
+                return false;
+            }
+            KleinStar star = (KleinStar) live.getItem();
+            long stored = star.getStoredEmc(live);
+            long maximum = star.getMaximumEmc(live);
+            return stored >= 0L && maximum >= 0L && stored <= maximum;
         }
 
         @Override
