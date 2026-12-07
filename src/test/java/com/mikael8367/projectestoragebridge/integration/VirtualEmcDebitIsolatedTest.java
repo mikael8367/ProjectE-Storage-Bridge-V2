@@ -251,13 +251,14 @@ public final class VirtualEmcDebitIsolatedTest {
         FakeSource provider = new FakeSource("provider", 4L);
         VirtualEmcDebit.Result result = debit(10L, step(star, 6L), step(provider, 4L));
         check(result.isDebited(), "initial multi-source debit should commit");
+        int providerExtractsBeforeRollback = provider.extractCalls;
         star.failRestore = true;
         star.afterRestore = new Runnable() {
             @Override public void run() { provider.balance = 2L; }
         };
         check(!result.rollbackCommittedIfUnchanged(), "external source mutation must prevent a false debit-preserved claim");
         check(!result.isDebitPreservedAfterFailedRollback(), "uncertain source state must block item delivery");
-        check(provider.balance == 2L && provider.extractCalls == 0,
+        check(provider.balance == 2L && provider.extractCalls == providerExtractsBeforeRollback,
             "compensation must never re-debit a source that changed outside the rollback");
     }
 
