@@ -164,6 +164,8 @@ public final class InsertMessageTransformer implements IClassTransformer {
             // transformer writes COMPUTE_MAXS only, so retaining original
             // StackMapTable frames while introducing a new branch is unsafe.
             target.instructions.clear();
+            target.tryCatchBlocks.clear();
+            target.localVariables = null;
             target.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
             target.instructions.add(new VarInsnNode(Opcodes.ILOAD, 1));
             target.instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC, VIRTUAL_HOOK_OWNER,
