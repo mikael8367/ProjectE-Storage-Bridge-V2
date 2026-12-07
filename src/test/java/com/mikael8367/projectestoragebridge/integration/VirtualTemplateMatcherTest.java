@@ -93,6 +93,20 @@ public class VirtualTemplateMatcherTest {
     }
 
     @Test
+    public void playerInventoryMergeRequiresSafeNbtFreeStacks() {
+        ItemStack first = new ItemStack(Items.DIAMOND, 4);
+        ItemStack incoming = new ItemStack(Items.DIAMOND, 5);
+        assertTrue(VirtualKnowledgeNetworkHooks.canSafelyMergePlayerInventoryStacks(first, incoming));
+
+        NBTTagCompound tag = new NBTTagCompound();
+        tag.setString("payload", "preserve");
+        first.setTagCompound(tag);
+        incoming.setTagCompound(tag.copy());
+        assertFalse("tagged stacks are returned separately rather than merged",
+            VirtualKnowledgeNetworkHooks.canSafelyMergePlayerInventoryStacks(first, incoming));
+    }
+
+    @Test
     public void ordinaryNbtFreeItemRemainsEligible() {
         assertTrue(VirtualKnowledgeNetworkHooks.isSafeVirtualTemplate(new ItemStack(Items.DIAMOND)));
     }
