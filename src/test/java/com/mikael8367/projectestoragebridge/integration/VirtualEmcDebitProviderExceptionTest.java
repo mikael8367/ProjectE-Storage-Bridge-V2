@@ -21,15 +21,15 @@ public final class VirtualEmcDebitProviderExceptionTest {
     }
 
     @Test
-    public void partialTrustedProviderDebitAfterThrowIsRestoredExactly() {
+    public void partialTrustedProviderDebitAfterThrowIsNotGuessedOrRefunded() {
         ProviderSource provider = new ProviderSource(20L);
         provider.throwAfterMutation = true;
         provider.maxDebit = 3L;
         VirtualEmcDebit.Result result = debit(provider, 7L);
         assertFalse(result.getReason(), result.isDebited());
-        assertEquals("audited default provider must be restored to its exact baseline", 20L, provider.balance);
-        assertEquals("same-source guarded restoration must run once", 1, provider.restoreCalls);
-        assertTrue("the exact provider restoration must be verified", result.isRollbackVerified());
+        assertEquals("partial provider delta is left visible for reconciliation, not guessed", 17L, provider.balance);
+        assertEquals("provider setEmc is not called to reverse an ambiguous delta", 0, provider.restoreCalls);
+        assertFalse("ambiguous provider mutation cannot claim rollback", result.isRollbackVerified());
     }
 
     @Test

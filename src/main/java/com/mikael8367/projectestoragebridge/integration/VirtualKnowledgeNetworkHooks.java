@@ -884,7 +884,11 @@ public final class VirtualKnowledgeNetworkHooks {
 
         @Override
         public boolean canRecoverAfterThrow() {
-            return canRestore();
+            // A thrown provider setter has no trustworthy return value. Even on
+            // the default provider, an observed partial delta may include an
+            // unrelated concurrent mutation. Only an exact full final debit can
+            // be committed by canCommitAfterThrow(); never compensate a guessed delta.
+            return false;
         }
 
         @Override
