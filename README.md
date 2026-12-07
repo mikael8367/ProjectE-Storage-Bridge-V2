@@ -1,102 +1,168 @@
 # ProjectE Storage Bridge
 
-<img src="src/main/resources/projecte-storage-bridge-icon-v2.png" alt="Ícone do ProjectE Storage Bridge" width="256">
+<img src="src/main/resources/projecte-storage-bridge-icon-v2.png" alt="Ícone do ProjectE Storage Bridge" width="192">
 
-> **Estado atual:** o estoque virtual e a conversão manual de itens em EMC estão habilitados somente nas redes SSN que contenham o cabo verde. A conversão é limitada às inserções feitas pelo jogador com cursor ou shift-click; importações automáticas da SSN não são convertidas. O funcionamento precisa ser confirmado no Minecraft 1.12.2 com Forge 14.23.5.2860, ProjectE 1.12.2-PE1.4.1 e Simple Storage Network 2.0.1; build e testes automatizados não substituem esse teste em jogo.
->
-> Antes de testar, faça uma cópia do mundo. Não considere a integração validada até confirmar no jogo a listagem, a retirada e o saldo de EMC.
+Mod de integração entre **ProjectE** e **Simple Storage Network (SSN)** para Minecraft **1.12.2**.
 
-Mod para Minecraft **1.12.2**, baseado em **Minecraft Forge 14.23.5.2860** e **Java 8**.
+> **Atenção:** faça backup do mundo antes de testar. Build e testes automatizados não substituem testes dentro do Minecraft. Confirme a listagem, retirada de itens e saldo de EMC com as versões indicadas abaixo.
 
-## Compatibilidade
+## Guia rápido: como instalar e usar
 
-**Servidor dedicado Forge:** instale o mesmo JAR do mod no servidor e em todos os clientes. Servidor e clientes devem usar Minecraft 1.12.2, Forge 14.23.5.2860 (ou build compatível), ProjectE 1.12.2-PE1.4.1 e Simple Storage Network 2.0.1. Não funciona em servidor Vanilla/Spigot/Paper puro sem Forge. Inserções, retiradas e EMC são processados no servidor; o cliente recebe apenas a sincronização. A classe comum de rede não referencia classes do Minecraft cliente, evitando carregamento indevido em dedicated server.
+### 1. Requisitos
 
-| Componente | Versão usada na compilação |
+Instale estes componentes no Minecraft:
+
+| Componente | Versão de referência |
 |---|---|
 | Minecraft | 1.12.2 |
-| Forge | 14.23.5.2860 |
+| Minecraft Forge | 14.23.5.2860 |
 | Java | 8 |
 | ProjectE | 1.12.2-PE1.4.1 (CurseForge file ID 2702991) |
 | Simple Storage Network | 2.0.1 (CurseForge file ID 8444906) |
+| ProjectE Storage Bridge | JAR gerado por este repositório |
 
-**OptiFine HD U G5** é opcional e não é uma dependência do mod. A combinação completa precisa ser validada dentro do jogo com o launcher e os demais mods instalados.
+O **OptiFine HD U G5 é opcional** e não é dependência do mod.
 
-## Integração
+### 2. Instalar o mod
 
-### Receita e EMC do cabo verde
+1. Baixe o JAR do ProjectE Storage Bridge seguindo a seção [Como baixar o JAR pelo GitHub Actions](#como-baixar-o-jar-pelo-github-actions).
+2. Abra a pasta `mods` da instalação/perfil do Minecraft 1.12.2.
+3. Coloque nela o JAR do ProjectE Storage Bridge.
+4. Confira se ProjectE e Simple Storage Network também estão instalados.
+5. Inicie o jogo com Forge 1.12.2.
 
-O cabo pode ser fabricado na bancada com a seguinte receita:
+**Servidor dedicado:** coloque o mesmo JAR na pasta `mods` do servidor Forge e na pasta `mods` de cada cliente. Todos devem usar as mesmas versões compatíveis de Minecraft, Forge, ProjectE, SSN e da ponte. Não funciona em servidor Vanilla, Spigot ou Paper sem Forge.
 
-- 4 barras de ferro;
-- 2 redstones;
-- 1 corante verde (cactus green).
+### 3. Fabricar e conectar o cabo verde
 
-O ProjectE registra **1.160 EMC** para o cabo, igual ao custo dos ingredientes que o próprio ProjectE calculou no log desta instalação (4 barras de ferro, 2 redstones e 1 corante verde). O valor anterior de 1.168 EMC excedia esse custo em 8 EMC e gerava o aviso `EMC Exploit` durante o registro das receitas. Se um modpack alterar o EMC dos ingredientes, a equivalência também poderá mudar.
+A receita é feita na bancada 3×3:
 
-O cabo verde funciona como um nó conectável da Simple Storage Network. Ele não possui inventário, GUI nem tela própria ao ser clicado.
+```text
+[ Ferro ] [ vazio ] [ Ferro ]
+[ Redstone ] [ Corante verde ] [ Redstone ]
+[ Ferro ] [ vazio ] [ Ferro ]
+```
 
-Cada cabo colocado por um jogador real no servidor grava no tile entity o UUID de quem o colocou. A atribuição não aceita dados de proprietário vindos do NBT do item; a colocação por fake players, jogadores fora do servidor, ou dados antigos sem UUID deixa o cabo sem dono. O UUID persiste no NBT do tile no mundo, mas não é gravado no item ao quebrar o bloco, então uma recolocação tem novo dono. Não há migração automática para cabos antigos. O resolvedor considera somente as posições informadas pela SSN: cabo sem dono, donos diferentes, posição listada descarregada ou erro produzem nenhum dono. Ele não comprova que a lista esteja completa e não é usado para autorizar a conversão manual. A conversão verifica separadamente se a rede SSN contém ao menos um cabo verde e credita o EMC ao jogador que realizou a inserção.
+Ingredientes: **4 barras de ferro, 2 redstones e 1 corante verde** (dye com metadata 2 / cactus green).
 
-### Itens conhecidos do ProjectE no terminal SSN
+Coloque o cabo verde como parte da rede Simple Storage Network, conectando-o aos demais blocos/cabos da SSN. O cabo é um nó de conexão: **não tem inventário, GUI ou tela própria** ao clicar nele.
 
-O terminal SSN de uma rede que contém o cabo verde apresenta como estoque virtual os itens conhecidos pelo jogador na Mesa de Transmutação do ProjectE. A integração acrescenta o estoque virtual tanto à resposta inicial quanto às atualizações periódicas dos terminais padrão, rápidos e remotos. Terminais de outras redes, sem esse cabo, mantêm o comportamento normal:
+### 4. Consultar os itens virtuais no terminal SSN
 
-- somente itens conhecidos com valor de EMC positivo são apresentados;
-- a quantidade virtual é calculada a partir do EMC disponível e do valor unitário do item;
-- o saldo não é reservado quando a lista é exibida; ele é verificado e debitado no servidor quando o jogador solicita o item;
-- o estoque físico é consultado primeiro; quando a retirada física não completa um clique esquerdo, a parte restante pode ser completada com estoque virtual, desde que seja exatamente a mesma variante de item/NBT;
-- clique do meio (ou Ctrl) solicita uma unidade; clique direito calcula metade do estoque físico disponível combinado com o virtual acessível, limitado a metade do tamanho máximo da pilha (com mínimo de uma unidade). Só a parcela virtual consome EMC;
-- retiradas virtuais usam `TransmutationInventory.removeEmc` do ProjectE, que aplica as regras nativas do saldo e dos Klein Stars;
-- a lista é atualizada novamente depois da solicitação, recalculando o estoque virtual com o EMC restante.
+1. Tenha EMC e conhecimento de itens na Mesa de Transmutação do ProjectE.
+2. Monte uma rede SSN que contenha pelo menos um cabo verde.
+3. Abra um terminal dessa mesma rede.
+4. Os itens que o jogador conhece no ProjectE e que têm EMC positivo podem aparecer como **estoque virtual**.
 
-Os itens virtuais não são armazenados em baús nem em inventários do SSN. Eles são uma visualização da capacidade de transmutação do jogador. Não existe transferência de EMC ao abrir ou atualizar o terminal.
+O estoque virtual não é guardado em baús nem ocupa slots físicos da SSN. Ele representa o que o jogador consegue criar com o EMC disponível naquele momento.
 
-### EMC ao inserir itens manualmente
+- O terminal consulta primeiro os itens físicos da rede.
+- Quando o jogador solicita um item, o servidor verifica o EMC disponível e debita apenas a parte fornecida pelo estoque virtual.
+- Clique do meio (ou Ctrl) solicita uma unidade.
+- Clique direito solicita uma quantidade baseada na metade do estoque combinado disponível, limitada à metade do tamanho máximo da pilha (com mínimo de uma unidade).
+- Depois da retirada, a lista é atualizada com o saldo restante.
+- Se a rede não tiver cabo verde, o terminal mantém o comportamento normal da SSN.
 
-**Habilitado para depósitos manuais.** Quando o jogador insere itens pelo cursor ou por shift-click em uma rede SSN conectada ao cabo verde:
+**Importante:** a quantidade exibida é uma consulta, não uma reserva. Outro uso de EMC pode alterar o saldo antes da retirada; por isso o servidor valida novamente na hora de entregar o item.
 
-- itens com valor de venda positivo no ProjectE seguem por uma conversão direta: não precisam ocupar espaço físico na SSN, nem ser inseridos e extraídos de um inventário;
-- o mod valida o valor de EMC e a capacidade de cálculo antes de alterar o conhecimento ou o saldo;
-- adiciona ao conhecimento permanente da Mesa de Transmutação o item que ainda não era conhecido;
-- calcula o crédito pelo valor de venda retornado pela API do ProjectE e credita o EMC ao jogador que fez a inserção;
-- confirma o saldo no servidor e sincroniza o resultado com o cliente;
-- a simulação do SSN informa que a pilha inteira será aceita quando a conversão direta estiver disponível.
+### 5. Converter itens inseridos na SSN em EMC
 
-Itens sem valor de venda positivo no ProjectE, redes sem cabo verde e operações de automação da SSN seguem o armazenamento físico normal. Se o registro de conhecimento ou o crédito falhar, o código tenta reverter a alteração antes de devolver o item; quando não consegue confirmar a reversão, prioriza evitar EMC/conhecimento gratuito e registra o problema no log.
+Em uma rede SSN com cabo verde:
 
-**Limite importante:** SSN e ProjectE não oferecem uma transação atômica compartilhada. Uma queda abrupta do servidor exatamente entre a retirada do item, a gravação do conhecimento e o crédito pode deixar uma operação incompleta. Faça backup do mundo antes do primeiro teste e confira inventário, conhecimento e EMC após testar. A implementação tem verificações e rotinas de reconciliação, mas não deve ser considerada à prova de falhas até passar por testes reais no jogo com as versões fixadas.
+1. Pegue no inventário um item que tenha valor de venda positivo no ProjectE.
+2. Insira o item manualmente na interface do terminal SSN usando o cursor ou shift-click.
+3. A ponte verifica a operação no servidor.
+4. Quando a conversão é aceita, o item é consumido, o conhecimento do item é adicionado permanentemente à Mesa de Transmutação se ainda não existia, e o EMC correspondente é creditado ao jogador que fez a inserção.
 
-### Mesa de Transmutação
+A conversão manual não exige que o item fique armazenado fisicamente na rede.
+
+- Itens sem valor de venda positivo no ProjectE seguem o armazenamento físico normal.
+- Redes sem cabo verde seguem o comportamento normal da SSN.
+- Importações automáticas feitas por máquinas/automação não são convertidas em EMC.
+- Se a operação não puder ser concluída, o código tenta reverter as alterações e registra falhas relevantes no log.
+
+### 6. Usar itens da rede na Mesa de Transmutação
 
 Quando a Mesa de Transmutação do ProjectE é aberta ao lado de um cabo conectado à rede:
 
-- os itens armazenados na rede que possuem EMC válido são adicionados temporariamente ao conhecimento de transmutação do jogador;
-- itens convertidos por depósitos manuais bem-sucedidos têm seu conhecimento promovido a permanente, para não serem removidos ao fechar a Mesa;
-- a lista é apresentada pela interface original do ProjectE;
+- itens armazenados na rede com EMC válido podem ser adicionados temporariamente ao conhecimento de transmutação do jogador;
+- a interface continua sendo a tela original do ProjectE;
 - ao fechar a Mesa, os conhecimentos temporários adicionados por essa conexão são removidos;
-- conhecimentos permanentes do jogador não são removidos pela limpeza da sessão.
+- conhecimentos permanentes do jogador não são removidos;
+- itens convertidos com sucesso por depósitos manuais permanecem como conhecimento permanente.
 
-A conversão automática de inserções e as retiradas virtuais são executadas no servidor. Ainda assim, as operações atravessam sistemas de inventário e a capability do ProjectE; uma queda abrupta do servidor entre operações exige validação em jogo e não deve ser descrita como uma transação de banco de dados atômica.
+## Como funciona por dentro
 
-## Compilação
+### Estoque virtual do ProjectE no SSN
 
-O projeto usa ForgeGradle 3.x e Gradle 5.6.4 com Java 8. A build executa testes automatizados do transformer contra as classes da dependência SSN, verifica idempotência da transformação e verifica se as classes e a entrada de coremod estão presentes no JAR.
+A ponte integra os itens conhecidos pelo jogador na Mesa de Transmutação aos resultados dos terminais padrão, rápidos e remotos de uma rede que contenha o cabo verde. Apenas itens conhecidos com EMC positivo são elegíveis.
+
+O saldo não é debitado ao abrir ou atualizar o terminal. A retirada virtual usa `TransmutationInventory.removeEmc` do ProjectE, respeitando as regras nativas de EMC e Klein Stars. Quando há estoque físico e virtual do mesmo item, a SSN é consultada primeiro; a parcela virtual pode completar uma retirada de clique esquerdo, desde que seja a mesma variante de item/NBT.
+
+### Conversão manual de depósitos
+
+A conversão é processada no servidor. O mod valida o valor de venda e os limites numéricos antes de alterar conhecimento ou saldo, credita o jogador que realizou a inserção e sincroniza o resultado com o cliente. A simulação da SSN informa que a pilha inteira pode ser aceita quando a conversão direta estiver disponível.
+
+**Limitação de atomicidade:** ProjectE e SSN não fornecem uma transação atômica compartilhada. Uma queda abrupta do servidor entre o consumo do item, a gravação do conhecimento e o crédito pode deixar uma operação incompleta. Existem verificações e tentativas de reversão/reconciliação, mas não se deve considerar o sistema à prova de falhas. Faça backup e teste em mundo descartável antes de usar em um mundo importante.
+
+### Cabo e propriedade
+
+Cada cabo colocado por um jogador real no servidor grava o UUID de quem o colocou no tile entity. A propriedade não é aceita a partir do NBT do item. Fake players, jogadores ausentes ou dados antigos sem UUID deixam o cabo sem dono. O UUID fica salvo no bloco no mundo, mas não é carregado no item ao quebrar o cabo; ao recolocar, um novo dono é registrado. Cabos antigos não recebem migração automática.
+
+O resolvedor considera as posições informadas pela SSN. Cabo sem dono, donos diferentes, posição descarregada ou erro fazem a resolução retornar nenhum dono. Essa resolução não comprova que a lista de cabos da SSN esteja completa e não autoriza a conversão manual; a conversão verifica separadamente a presença de ao menos um cabo verde e credita o jogador que inseriu o item.
+
+## Como baixar o JAR pelo GitHub Actions
+
+O repositório possui um workflow que compila o mod, executa os testes automatizados e gera o JAR.
+
+1. Abra a página [Actions do repositório](https://github.com/mikael8367/ProjectE-Storage-Bridge-V2/actions).
+2. Entre na execução mais recente chamada **Build Forge Mod JAR**.
+3. Aguarde o status ficar **Success** (verde). Se ficar **Failure**, o JAR não deve ser considerado pronto; abra a execução e confira os logs.
+4. Na página da execução, procure a seção **Artifacts**.
+5. Baixe o artifact chamado `ProjectE-Storage-Bridge-Minecraft-1.12.2`.
+6. Extraia o arquivo baixado e coloque o JAR em `mods`.
+
+O artifact fica disponível por **30 dias**. O workflow é executado em pushes na `main`, em pull requests direcionados à `main` e também pode ser iniciado manualmente pela opção **Run workflow**. Ele disponibiliza o arquivo como artifact do Actions; **não cria automaticamente uma GitHub Release**.
+
+## Compilar manualmente
+
+Requisitos para compilar: Java 8 e Gradle 5.6.4.
+
+Na raiz do projeto, execute:
 
 ```bash
-gradle --no-daemon clean build
+gradle --no-daemon clean test jar
 ```
 
-O arquivo JAR será gerado em `build/libs/`. O workflow do GitHub Actions compila as classes e executa os testes automatizados (`gradle --no-daemon clean test`) em pushes na `main`, pull requests direcionados à `main` e execução manual. Ele não empacota, gera nem publica arquivos JAR.
+O JAR é gerado em `build/libs/`. O workflow usa o mesmo objetivo de build: `gradle --no-daemon clean test jar`.
+
+O projeto usa ForgeGradle 3.x. Os testes automatizados incluem verificações do transformer da SSN, idempotência da transformação e presença das classes/entrada de coremod no JAR. Um teste verde não comprova, sozinho, o funcionamento em um cliente ou servidor Minecraft real.
+
+## Compatibilidade e diagnóstico
+
+- Minecraft: 1.12.2.
+- Forge de referência: 14.23.5.2860.
+- Java: 8.
+- ProjectE: 1.12.2-PE1.4.1.
+- Simple Storage Network: 2.0.1.
+- OptiFine HD U G5: opcional.
+
+Se a integração não funcionar, confira:
+1. se o mesmo JAR da ponte está instalado no cliente e no servidor;
+2. se ProjectE e Simple Storage Network estão instalados nas versões compatíveis;
+3. se a rede do terminal realmente contém o cabo verde;
+4. se o item possui valor de venda positivo no ProjectE;
+5. o arquivo `logs/latest.log` do cliente e o log do servidor.
+
+Ao relatar um problema, envie o trecho do log desde o primeiro erro até o final do stack trace e informe se ocorreu ao abrir o terminal, retirar item, depositar item ou abrir a Mesa de Transmutação.
+
+## Desempenho e sincronização do EMC
+
+Em cada depósito, a ponte envia apenas o saldo atualizado de EMC e, quando necessário, a nova entrada de conhecimento. Ela não retransmite toda a lista de conhecimento do ProjectE. A lista virtual do terminal agrupa candidatos por item e metadado antes de conferir a compatibilidade exata de NBT, reduzindo comparações repetidas. O crédito também atualiza o objetivo de pontuação EMC do ProjectE.
 
 ## Regras do repositório
 
 - Manter somente a branch `main`.
-- Não adicionar funcionalidades fora do cabo de integração.
+- Não adicionar funcionalidades fora do escopo da ponte de integração.
 - Não apagar arquivos existentes sem autorização.
 - Não publicar versões automaticamente.
-
-
-### Desempenho e sincronização do EMC
-
-Em cada depósito, a ponte envia apenas o saldo atualizado de EMC e, quando necessário, a nova entrada de conhecimento. Ela não retransmite toda a lista de conhecimento do ProjectE. A lista virtual do terminal também agrupa candidatos por item e metadado antes de conferir a compatibilidade exata de NBT, reduzindo comparações repetidas. O crédito também atualiza o objetivo de pontuação EMC do ProjectE.
