@@ -1185,8 +1185,8 @@ public final class VirtualKnowledgeNetworkHooks {
         @Override
         public long readBalance() {
             ItemStack live = requireSameStack();
-            if (!isTrustedKleinStarClass(live.getItem().getClass())) {
-                throw new IllegalStateException("Refusing IItemEmc callback for a non-KleinStar item");
+            if (!isVerifiedKleinStar(live)) {
+                throw new IllegalStateException("ProjectE Klein Star source metadata, count or EMC value is invalid");
             }
             return ((KleinStar) live.getItem()).getStoredEmc(live);
         }
@@ -1194,8 +1194,8 @@ public final class VirtualKnowledgeNetworkHooks {
         @Override
         public long extract(long requested, long expectedBefore) {
             ItemStack live = requireSameStack();
-            if (!isTrustedKleinStarClass(live.getItem().getClass())) {
-                throw new IllegalStateException("Refusing IItemEmc callback for a non-KleinStar item");
+            if (!isVerifiedKleinStar(live)) {
+                throw new IllegalStateException("ProjectE Klein Star source metadata, count or EMC value is invalid");
             }
             KleinStar verified = (KleinStar) live.getItem();
             if (verified.getStoredEmc(live) != expectedBefore) {
