@@ -78,6 +78,21 @@ public class VirtualTemplateMatcherTest {
     }
 
     @Test
+    public void forgeCapabilityPayloadIsRejectedBeforeVirtualStackMerge() {
+        ItemStack capabilityStack = new ItemStack(Items.DIAMOND) {
+            @Override
+            public NBTTagCompound serializeNBT() {
+                NBTTagCompound serialized = super.serializeNBT();
+                serialized.setTag("ForgeCaps", new NBTTagCompound());
+                return serialized;
+            }
+        };
+
+        assertFalse("ForgeCaps must not be eligible for virtual EMC representation",
+            VirtualKnowledgeNetworkHooks.isSafeVirtualTemplate(capabilityStack));
+    }
+
+    @Test
     public void ordinaryNbtFreeItemRemainsEligible() {
         assertTrue(VirtualKnowledgeNetworkHooks.isSafeVirtualTemplate(new ItemStack(Items.DIAMOND)));
     }
