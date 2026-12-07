@@ -520,21 +520,22 @@ public final class VirtualKnowledgeNetworkHooks {
      *
      * @return true when this bridge-network clear path handled the request.
      */
-    public static boolean clearBridgeCraftingRecipe(EntityPlayerMP player, boolean doRefresh) {
+    public static void clearBridgeCraftingRecipe(EntityPlayerMP player, boolean doRefresh) {
         if (player == null || player.world == null || player.world.isRemote
             || !(player.openContainer instanceof IStorageContainer)) {
-            return false;
+            return;
         }
         IStorageContainer container = (IStorageContainer) player.openContainer;
         TileMaster master = container.getTileMaster();
-        if (master == null || !TileGreenStorageCable.networkContainsBridgeCable(master)) {
-            return false;
+        if (master == null) {
+            return;
         }
         InventoryCrafting matrix = container.getCraftMatrix();
         if (matrix == null || matrix.getSizeInventory() < 9) {
-            logWarn("Could not inspect the SSN crafting matrix during clear; leaving the original clear routine untouched.");
-            return false;
+            logWarn("Could not inspect the SSN crafting matrix during clear; leaving the original matrix untouched.");
+            return;
         }
+        boolean bridgeNetwork = TileGreenStorageCable.networkContainsBridgeCable(master);
 
         for (int slot = 0; slot < 9; slot++) {
             final ItemStack current;
@@ -570,6 +571,17 @@ public final class VirtualKnowledgeNetworkHooks {
                 leftover = snapshot.copy();
                 leftover.setCount(remaining);
             }
+            if (!bridgeNetwork) {
+                // Preserve SSN's original behavior for networks without this bridge:
+                // return accepted items to storage and leave any remainder in place.
+                try {
+                    matrix.setInventorySlotContents(slot, leftover);
+                } catch (RuntimeException setError) {
+                    logWarn("Could not update SSN crafting slot " + slot + " after storage insertion.", setError);
+                }
+                continue;
+            }
+
             try {
                 matrix.setInventorySlotContents(slot, leftover);
             } catch (RuntimeException setError) {
@@ -603,7 +615,6 @@ public final class VirtualKnowledgeNetworkHooks {
                 logWarn("Could not refresh SSN after clearing its crafting matrix.", refreshError);
             }
         }
-        return true;
     }
 
     /**
