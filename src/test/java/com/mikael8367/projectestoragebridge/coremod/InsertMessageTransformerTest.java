@@ -33,6 +33,8 @@ public class InsertMessageTransformerTest {
         "mrriegel/storagenetwork/network/RecipeMessage$1";
     private static final String CRAFTING_RESTOCK_TARGET =
         "mrriegel/storagenetwork/gui/ContainerNetworkBase$SlotCraftingNetwork";
+    private static final String CLEAR_RECIPE_TARGET =
+        "mrriegel/storagenetwork/network/ClearRecipeMessage";
     private static final String TILE_MASTER_TARGET =
         "mrriegel/storagenetwork/block/master/TileMaster";
     private static final String TILE_MASTER =
@@ -798,4 +800,48 @@ public class InsertMessageTransformerTest {
         writer.visitEnd();
         return writer.toByteArray();
     }
+    @Test
+    public void transformsTheActualSimpleStorageNetworkCraftingClearPath() throws Exception {
+        byte[] original = readDependencyClass(CLEAR_RECIPE_TARGET + ".class");
+        InsertMessageTransformer transformer = new InsertMessageTransformer();
+        byte[] transformed = transformer.transform(
+            CLEAR_RECIPE_TARGET.replace('/', '.'), CLEAR_RECIPE_TARGET.replace('/', '.'), original
+        );
+        assertNotSame("SSN crafting clear must receive the bridge-safe ingredient return hook",
+            original, transformed);
+
+        ClassNode node = new ClassNode();
+        new ClassReader(transformed).accept(node, 0);
+        int hooks = 0;
+        boolean originalPhysicalClearRemains = false;
+        for (Object methodObject : node.methods) {
+            MethodNode method = (MethodNode) methodObject;
+            if (!"clearContainerRecipe".equals(method.name)
+                || !"(Lnet/minecraft/entity/player/EntityPlayerMP;Z)V".equals(method.desc)) {
+                continue;
+            }
+            for (AbstractInsnNode instruction : method.instructions.toArray()) {
+                if (instruction instanceof MethodInsnNode) {
+                    MethodInsnNode call = (MethodInsnNode) instruction;
+                    if (VIRTUAL_HOOK_OWNER.equals(call.owner)
+                        && "clearBridgeCraftingRecipe".equals(call.name)
+                        && "(Lnet/minecraft/entity/player/EntityPlayerMP;Z)Z".equals(call.desc)) {
+                        hooks++;
+                    }
+                    if ("mrriegel/storagenetwork/block/master/TileMaster".equals(call.owner)
+                        && "insertStack".equals(call.name)) {
+                        originalPhysicalClearRemains = true;
+                    }
+                }
+            }
+            new Analyzer(new BasicVerifier()).analyze(node.name, method);
+        }
+        assertEquals("ClearRecipeMessage must invoke the bridge-safe clear hook once", 1, hooks);
+        org.junit.Assert.assertTrue("Non-bridge networks must retain SSN's original physical clear fallback",
+            originalPhysicalClearRemains);
+        assertSame("Crafting clear transformation must be idempotent", transformed,
+            transformer.transform(CLEAR_RECIPE_TARGET.replace('/', '.'),
+                CLEAR_RECIPE_TARGET.replace('/', '.'), transformed));
+    }
+
 }
