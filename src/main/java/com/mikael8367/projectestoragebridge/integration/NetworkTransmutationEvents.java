@@ -5,6 +5,7 @@ import com.mikael8367.projectestoragebridge.ProjectEStorageBridge;
 import com.mikael8367.projectestoragebridge.block.TileGreenStorageCable;
 import moze_intel.projecte.api.ProjectEAPI;
 import moze_intel.projecte.api.capabilities.IKnowledgeProvider;
+import moze_intel.projecte.api.item.IItemEmc;
 import moze_intel.projecte.api.event.PlayerKnowledgeChangeEvent;
 import moze_intel.projecte.gameObjs.blocks.TransmutationStone;
 import moze_intel.projecte.gameObjs.container.TransmutationContainer;
@@ -215,7 +216,8 @@ public class NetworkTransmutationEvents {
                 return;
             }
             provider = player.getCapability(ProjectEAPI.KNOWLEDGE_CAPABILITY, null);
-            if (provider == null || provider.hasFullKnowledge()) {
+            if (provider == null || !isSafeTemporaryKnowledgeProvider(provider)
+                || provider.hasFullKnowledge()) {
                 return;
             }
         } catch (RuntimeException preflightError) {
@@ -699,8 +701,22 @@ public class NetworkTransmutationEvents {
         return true;
     }
 
+    /** Only the audited ProjectE default provider is permitted to own a temporary session. */
+    static boolean isSafeTemporaryKnowledgeProvider(IKnowledgeProvider provider) {
+        return VirtualKnowledgeNetworkHooks.isTrustedProjectEDefaultProvider(provider);
+    }
+
+    /**
+     * ProjectE 1.12.2 EMCHelper.getEmcValue invokes IItemEmc.getStoredEmc when a
+     * StoredEMC tag is absent. Those callbacks are third-party code and must not
+     * run while importing temporary SSN knowledge.
+     */
+    static boolean isSafeTransmutationKnowledgeCandidate(ItemStack source) {
+        return source != null && !source.isEmpty() && !(source.getItem() instanceof IItemEmc);
+    }
+
     private static ItemStack normalizeForTransmutation(ItemStack source) {
-        if (source == null || source.isEmpty()) {
+        if (!isSafeTransmutationKnowledgeCandidate(source)) {
             return ItemStack.EMPTY;
         }
 
