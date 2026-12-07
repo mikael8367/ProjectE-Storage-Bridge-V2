@@ -83,6 +83,10 @@ jar {
     }
 }
 
+// A plain `jar` otherwise contains development (MCP) Minecraft names.
+// Forge 1.12.2 needs the reobfuscated SRG names in a distributed mod.
+jar.finalizedBy('reobfJar')
+
 // Include full exception details when a test fails on CI.
 test {
     testLogging {

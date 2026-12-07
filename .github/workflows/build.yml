@@ -30,8 +30,11 @@ jobs:
         with:
           gradle-version: '5.6.4'
 
-      - name: Compile, run tests and build JAR
-        run: gradle --no-daemon clean test jar
+      - name: Compile, test and build reobfuscated JAR
+        run: gradle --no-daemon clean test build
+
+      - name: Verify cable Minecraft method mapping
+        run: python3 scripts/verify_production_jar.py build/libs/*.jar
 
       - name: Upload JAR artifact
         uses: actions/upload-artifact@v4
