@@ -564,8 +564,6 @@ public final class VirtualKnowledgeNetworkHooks {
      * replacement. Physical ingredients are reinserted first; any remainder (most
      * importantly EMC-created virtual stock) is returned to the player instead of
      * being left in the matrix to contaminate the next recipe.
-     *
-     * @return true when this bridge-network clear path handled the request.
      */
     public static void clearBridgeCraftingRecipe(EntityPlayerMP player, boolean doRefresh) {
         if (player == null || player.world == null || player.world.isRemote
