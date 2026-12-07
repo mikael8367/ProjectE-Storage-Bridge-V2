@@ -9,6 +9,7 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class EmcSyncMessageTest {
@@ -18,6 +19,26 @@ public class EmcSyncMessageTest {
         if (!Bootstrap.isRegistered()) {
             Bootstrap.register();
         }
+    }
+
+    @Test
+    public void commonPacketClassDoesNotLinkMinecraftClientClasses() throws Exception {
+        String resource = "/com/mikael8367/projectestoragebridge/network/EmcSyncMessage.class";
+        java.io.InputStream input = EmcSyncMessage.class.getResourceAsStream(resource);
+        if (input == null) throw new AssertionError("Could not read common packet bytecode");
+        byte[] bytes;
+        try {
+            java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
+            byte[] buffer = new byte[1024];
+            int read;
+            while ((read = input.read(buffer)) != -1) output.write(buffer, 0, read);
+            bytes = output.toByteArray();
+        } finally {
+            input.close();
+        }
+        String constantPool = new String(bytes, java.nio.charset.StandardCharsets.ISO_8859_1);
+        assertFalse("Dedicated-server packet class must not link Minecraft client classes",
+            constantPool.contains("net/minecraft/client/Minecraft"));
     }
 
     @Test

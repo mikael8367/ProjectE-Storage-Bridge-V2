@@ -1,14 +1,11 @@
 package com.mikael8367.projectestoragebridge.network;
 
 import io.netty.buffer.ByteBuf;
-import moze_intel.projecte.api.ProjectEAPI;
-import moze_intel.projecte.api.capabilities.IKnowledgeProvider;
-import net.minecraft.client.Minecraft;
-import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.fml.common.network.ByteBufUtils;
 import net.minecraftforge.fml.common.network.simpleimpl.IMessage;
 import net.minecraftforge.fml.common.network.simpleimpl.IMessageHandler;
+import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.common.network.simpleimpl.MessageContext;
 
 /** Sends only the ProjectE fields changed by one successful bridge deposit. */
@@ -54,28 +51,18 @@ public final class EmcSyncMessage implements IMessage {
 
         @Override
         public IMessage onMessage(final EmcSyncMessage message, MessageContext context) {
-            Minecraft.getMinecraft().addScheduledTask(() -> {
-                EntityPlayer player = Minecraft.getMinecraft().player;
-                if (player == null) {
-                    return;
+            // Keep Minecraft client references out of common networking code.
+            if (context.side == Side.CLIENT) {
+                try {
+                    Class<?> clientHandler = Class.forName(
+                        "com.mikael8367.projectestoragebridge.network.EmcSyncClientHandler",
+                        true, EmcSyncMessage.class.getClassLoader()
+                    );
+                    clientHandler.getMethod("handle", EmcSyncMessage.class).invoke(null, message);
+                } catch (ReflectiveOperationException error) {
+                    System.err.println("[ProjectE Storage Bridge] Could not dispatch the client EMC sync packet: " + error);
                 }
-
-                IKnowledgeProvider provider =
-                    player.getCapability(ProjectEAPI.KNOWLEDGE_CAPABILITY, null);
-                if (provider == null) {
-                    return;
-                }
-
-                ItemStack learned = message.getLearnedStack();
-                if (!learned.isEmpty()) {
-                    try {
-                        provider.addKnowledge(learned);
-                    } catch (RuntimeException error) {
-                        System.err.println("[ProjectE Storage Bridge] Could not apply a compact ProjectE knowledge update: " + error);
-                    }
-                }
-                provider.setEmc(message.emc);
-            });
+            }
             return null;
         }
     }

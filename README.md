@@ -10,6 +10,8 @@ Mod para Minecraft **1.12.2**, baseado em **Minecraft Forge 14.23.5.2860** e **J
 
 ## Compatibilidade
 
+**Servidor dedicado Forge:** instale o mesmo JAR do mod no servidor e em todos os clientes. Servidor e clientes devem usar Minecraft 1.12.2, Forge 14.23.5.2860 (ou build compatível), ProjectE 1.12.2-PE1.4.1 e Simple Storage Network 2.0.1. Não funciona em servidor Vanilla/Spigot/Paper puro sem Forge. Inserções, retiradas e EMC são processados no servidor; o cliente recebe apenas a sincronização. A classe comum de rede não referencia classes do Minecraft cliente, evitando carregamento indevido em dedicated server.
+
 | Componente | Versão usada na compilação |
 |---|---|
 | Minecraft | 1.12.2 |
