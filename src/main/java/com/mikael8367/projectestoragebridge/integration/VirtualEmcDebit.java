@@ -122,7 +122,7 @@ final class VirtualEmcDebit {
                     // A multi-source compensation may have already refunded later
                     // sources. Re-debit only the exact amount restored from each source
                     // so a failed rollback cannot be mistaken for a full-price debit.
-                    debitPreservedAfterFailedRollback = restoreCommittedDebitState();
+                    debitPreservedAfterFailedRollback = restoreCommittedDebitState(index);
                     if (!debitPreservedAfterFailedRollback) {
                         rollbackFailures.add(new IllegalStateException(
                             "Could not re-establish every committed EMC debit after partial compensation; item delivery is unsafe."));
@@ -135,17 +135,38 @@ final class VirtualEmcDebit {
         }
 
         /** Re-debits any amount restored before a later compensation failed. */
-        private boolean restoreCommittedDebitState() {
+        private boolean restoreCommittedDebitState(int failedRestoreIndex) {
             long[] currentBalances = new long[committedChanges.size()];
             for (int index = 0; index < committedChanges.size(); index++) {
                 Change change = committedChanges.get(index);
                 try {
                     long current = change.source.readBalance();
-                    if (current < change.after || current > change.before) {
+                    // Only sources already visited by the reverse compensation loop
+                    // may be fully restored. Sources not yet visited must remain at
+                    // their exact post-debit balance. The currently failing source may
+                    // contain a measured partial restore; no other external mutation
+                    // is interpreted as a refund created by this compensation.
+                    if (index > failedRestoreIndex) {
+                        if (current != change.before) {
+                            rollbackFailures.add(new IllegalStateException(
+                                "Previously restored source changed before debit preservation: "
+                                    + change.source.description() + "; expected=" + change.before
+                                    + ", actual=" + current));
+                            return false;
+                        }
+                    } else if (index < failedRestoreIndex) {
+                        if (current != change.after) {
+                            rollbackFailures.add(new IllegalStateException(
+                                "Not-yet-restored source changed during compensation: "
+                                    + change.source.description() + "; expected=" + change.after
+                                    + ", actual=" + current));
+                            return false;
+                        }
+                    } else if (current < change.after || current > change.before) {
                         rollbackFailures.add(new IllegalStateException(
-                            "Source left the safe compensation range: " + change.source.description()
-                                + "; debitAfter=" + change.after + ", current=" + current
-                                + ", debitBefore=" + change.before));
+                            "The failed source left the safe compensation range: "
+                                + change.source.description() + "; debitAfter=" + change.after
+                                + ", current=" + current + ", debitBefore=" + change.before));
                         return false;
                     }
                     currentBalances[index] = current;
@@ -158,7 +179,9 @@ final class VirtualEmcDebit {
             for (int index = 0; index < committedChanges.size(); index++) {
                 Change change = committedChanges.get(index);
                 long current = currentBalances[index];
-                long toReDebit = current - change.after;
+                long toReDebit = index > failedRestoreIndex
+                    ? change.amount
+                    : (index == failedRestoreIndex ? current - change.after : 0L);
                 if (toReDebit == 0L) {
                     continue;
                 }
