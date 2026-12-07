@@ -15,20 +15,61 @@ public final class EmcSyncClientHandler {
     }
 
     public static void handle(final EmcSyncMessage message) {
-        Minecraft.getMinecraft().addScheduledTask(() -> {
-            EntityPlayer player = Minecraft.getMinecraft().player;
-            if (player == null) return;
-            IKnowledgeProvider provider = player.getCapability(ProjectEAPI.KNOWLEDGE_CAPABILITY, null);
-            if (provider == null) return;
+        if (message == null || message.getPlayerId() == null) {
+            return;
+        }
+        try {
+            final Minecraft minecraft = Minecraft.getMinecraft();
+            minecraft.addScheduledTask(() -> applyOnClientThread(minecraft, message));
+        } catch (RuntimeException | LinkageError error) {
+            logFailure("Could not schedule the compact ProjectE state update.", error);
+        }
+    }
+
+    private static void applyOnClientThread(Minecraft minecraft, EmcSyncMessage message) {
+        try {
+            EntityPlayer player = minecraft.player;
+            // A queued packet from an earlier connection must not overwrite the
+            // capability of a different player after logout or world switching.
+            if (player == null || !message.isForPlayer(player.getUniqueID())) {
+                return;
+            }
+
+            IKnowledgeProvider provider =
+                player.getCapability(ProjectEAPI.KNOWLEDGE_CAPABILITY, null);
+            if (provider == null) {
+                logFailure("The active player has no ProjectE knowledge capability; EMC sync was skipped.", null);
+                return;
+            }
+
             ItemStack learned = message.getLearnedStack();
             if (!learned.isEmpty()) {
                 try {
                     provider.addKnowledge(learned);
                 } catch (RuntimeException error) {
-                    System.err.println("[ProjectE Storage Bridge] Could not apply a compact ProjectE knowledge update: " + error);
+                    // Knowledge is idempotent, and the authoritative EMC update can
+                    // still be applied even if a third-party listener rejects learning.
+                    logFailure("Could not apply the compact ProjectE knowledge update.", error);
                 }
             }
-            provider.setEmc(message.getEmc());
-        });
+
+            try {
+                provider.setEmc(message.getEmc());
+            } catch (RuntimeException error) {
+                logFailure("Could not apply the authoritative ProjectE EMC update.", error);
+            }
+        } catch (RuntimeException | LinkageError error) {
+            // A malformed capability or mod incompatibility must not crash the client
+            // from inside a deferred network task.
+            logFailure("The compact ProjectE state update failed on the client thread.", error);
+        }
+    }
+
+    private static void logFailure(String message, Throwable error) {
+        if (error == null) {
+            System.err.println("[ProjectE Storage Bridge] " + message);
+        } else {
+            System.err.println("[ProjectE Storage Bridge] " + message + " " + error);
+        }
     }
 }

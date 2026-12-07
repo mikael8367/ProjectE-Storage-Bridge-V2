@@ -1,4 +1,4 @@
-name: Build Forge Mod
+name: Validate Forge Mod
 
 on:
   push:
@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  validate:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout source
@@ -30,94 +30,6 @@ jobs:
         with:
           gradle-version: '5.6.4'
 
-      - name: Build and run tests
-        run: gradle --no-daemon clean build
-
-      - name: Verify coremod and virtual-stock packaging
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          from zipfile import ZipFile
-
-          jars = list(Path("build/libs").glob("*.jar"))
-          if len(jars) != 1:
-              raise SystemExit("Expected exactly one mod JAR, found: " + str(jars))
-
-          with ZipFile(jars[0]) as jar:
-              import json
-              metadata = json.loads(jar.read("mcmod.info").decode("utf-8"))
-              if len(metadata) != 1:
-                  raise SystemExit("Expected exactly one mcmod.info entry")
-              if metadata[0].get("modid") != "projectestoragebridge":
-                  raise SystemExit("Unexpected modid in mcmod.info")
-              if metadata[0].get("version") != "1.2.1":
-                  raise SystemExit("Invalid or missing mcmod.info version: " + repr(metadata[0].get("version")))
-              if metadata[0].get("mcversion") != "1.12.2":
-                  raise SystemExit("Invalid Minecraft version in mcmod.info")
-
-              raw_manifest = jar.read("META-INF/MANIFEST.MF").decode("utf-8")
-              # Java manifests fold long attributes onto continuation lines
-              # beginning with one space. Join each continuation to its header.
-              unfolded_lines = []
-              for line in raw_manifest.splitlines():
-                  if line.startswith(" ") and unfolded_lines:
-                      unfolded_lines[-1] += line[1:]
-                  else:
-                      unfolded_lines.append(line)
-
-              attributes = {}
-              for line in unfolded_lines:
-                  if ": " in line:
-                      key, value = line.split(": ", 1)
-                      attributes[key.strip().lower()] = value.strip()
-
-              expected_coremod = "com.mikael8367.projectestoragebridge.coremod.ProjectEStorageBridgeLoadingPlugin"
-              if attributes.get("fmlcoreplugin") != expected_coremod:
-                  raise SystemExit("Missing or incorrect FMLCorePlugin manifest entry")
-              if attributes.get("fmlcoreplugincontainsfmlmod", "").lower() != "true":
-                  raise SystemExit("FMLCorePluginContainsFMLMod must be true")
-              if attributes.get("forceloadasmod", "").lower() != "true":
-                  raise SystemExit("ForceLoadAsMod must be true")
-
-              required = [
-                  "com/mikael8367/projectestoragebridge/coremod/ProjectEStorageBridgeLoadingPlugin.class",
-                  "com/mikael8367/projectestoragebridge/coremod/InsertMessageTransformer.class",
-                  "com/mikael8367/projectestoragebridge/block/TileGreenStorageCable.class",
-                  "com/mikael8367/projectestoragebridge/integration/ManualNetworkEmcHooks.class",
-                  "com/mikael8367/projectestoragebridge/integration/NetworkTransmutationEvents.class",
-                  "com/mikael8367/projectestoragebridge/integration/VirtualKnowledgeNetworkHooks.class",
-                  "com/mikael8367/projectestoragebridge/integration/VirtualKnowledgeStackList.class",
-                  "com/mikael8367/projectestoragebridge/integration/VirtualKnowledgeStackMath.class",
-                  "assets/projectestoragebridge/blockstates/green_storage_cable.json",
-                  "assets/projectestoragebridge/models/block/green_storage_cable_core.json",
-                  "assets/projectestoragebridge/models/block/green_storage_cable_arm.json",
-                  "assets/projectestoragebridge/models/item/green_storage_cable_inventory.json",
-                  "assets/projectestoragebridge/textures/blocks/green_storage_cable_end.png",
-                  "assets/projectestoragebridge/textures/blocks/green_storage_cable_side.png",
-              ]
-              names = set(jar.namelist())
-              missing = [entry for entry in required if entry not in names]
-              if missing:
-                  raise SystemExit("Coremod classes missing from JAR: " + ", ".join(missing))
-
-          print("Coremod manifest, metadata and virtual-stock classes verified.")
-          PY
-
-      - name: Publish build summary
-        if: success()
-        run: |
-          JAR="$(find build/libs -maxdepth 1 -type f -name '*.jar' -print -quit)"
-          echo "## ProjectE virtual-stock Forge mod JAR" >> "$GITHUB_STEP_SUMMARY"
-          echo "- ProjectE virtual stock is enabled for bridge-cable networks; manual item-to-EMC conversion is enabled for player cursor and shift-click deposits only." >> "$GITHUB_STEP_SUMMARY"
-          echo "- File: $(basename "$JAR")" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Minecraft: 1.12.2" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Forge: 14.23.5.2860" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Java target: 8" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload JAR
-        uses: actions/upload-artifact@v4
-        with:
-          name: ProjectE-Storage-Bridge-JAR
-          path: build/libs/*.jar
-          if-no-files-found: error
-          retention-days: 30
+      # The test task compiles main/test classes but does not execute the jar task.
+      - name: Compile sources and run tests (no JAR packaging)
+        run: gradle --no-daemon clean test

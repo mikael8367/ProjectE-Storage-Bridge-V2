@@ -87,7 +87,7 @@ O projeto usa ForgeGradle 3.x e Gradle 5.6.4 com Java 8. A build executa testes 
 gradle --no-daemon clean build
 ```
 
-O arquivo JAR será gerado em `build/libs/`. O workflow do GitHub Actions compila em cada push na `main`, em pull requests direcionados à `main` e também permite execução manual.
+O arquivo JAR será gerado em `build/libs/`. O workflow do GitHub Actions compila as classes e executa os testes automatizados (`gradle --no-daemon clean test`) em pushes na `main`, pull requests direcionados à `main` e execução manual. Ele não empacota, gera nem publica arquivos JAR.
 
 ## Regras do repositório
 

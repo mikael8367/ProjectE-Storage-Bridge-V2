@@ -26,7 +26,7 @@ public final class BridgeNetwork {
 
     public static void syncPlayerState(EntityPlayerMP player, long emc, ItemStack learnedStack) {
         if (player != null) {
-            CHANNEL.sendTo(new EmcSyncMessage(emc, learnedStack), player);
+            CHANNEL.sendTo(new EmcSyncMessage(emc, learnedStack, player.getUniqueID()), player);
         }
     }
 }
