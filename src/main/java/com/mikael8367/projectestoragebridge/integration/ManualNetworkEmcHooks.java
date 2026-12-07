@@ -353,7 +353,7 @@ public final class ManualNetworkEmcHooks {
         final int submitted = stack.getCount();
         int stockBefore = -1;
         try {
-            stockBefore = getExactStoredCount(master, matcher);
+            stockBefore = getExactStoredCount(master, matcher, stack);
         } catch (RuntimeException countError) {
             // A diagnostic stock snapshot must never block SSN's ordinary insertion
             // path. When the SSN API returns normally, its remainder is authoritative.
@@ -391,7 +391,7 @@ public final class ManualNetworkEmcHooks {
 
         final int stockAfter;
         try {
-            stockAfter = getExactStoredCount(master, matcher);
+            stockAfter = getExactStoredCount(master, matcher, stack);
         } catch (RuntimeException countError) {
             logError(
                 "Could not verify SSN stock after normal insertion; the original cursor stack is retained.",
@@ -415,10 +415,11 @@ public final class ManualNetworkEmcHooks {
 
     private static int estimateRemainderAfterUncertainInsert(TileMaster master,
                                                                ItemStackMatcher matcher,
+                                                               ItemStack template,
                                                                int stockBefore,
                                                                int submittedCount) {
         try {
-            int stockAfter = getExactStoredCount(master, matcher);
+            int stockAfter = getExactStoredCount(master, matcher, template);
             long accepted = (long) stockAfter - stockBefore;
             if (accepted >= 0L && accepted <= submittedCount) {
                 return submittedCount - (int) accepted;
@@ -438,7 +439,8 @@ public final class ManualNetworkEmcHooks {
         return submittedCount;
     }
 
-    private static int getExactStoredCount(TileMaster master, ItemStackMatcher matcher) {
+    private static int getExactStoredCount(TileMaster master, ItemStackMatcher matcher,
+                                           ItemStack template) {
         // getStacks() reports all visible network contents. request()/extractStack()
         // may intentionally reject a storage direction even though its items remain
         // visible in the SSN terminal, which made stock checks report false zeroes.
@@ -449,7 +451,8 @@ public final class ManualNetworkEmcHooks {
 
         int total = 0;
         for (ItemStack stored : storedStacks) {
-            if (stored == null || stored.isEmpty() || !matcher.match(stored)) {
+            if (stored == null || stored.isEmpty() || !matcher.match(stored)
+                || !VirtualKnowledgeNetworkHooks.sameExactPhysicalVariant(stored, template)) {
                 continue;
             }
             total = Math.addExact(total, stored.getCount());
@@ -470,7 +473,7 @@ public final class ManualNetworkEmcHooks {
                                              ItemStackMatcher matcher, ItemStack template,
                                              int targetCount) {
         try {
-            int currentCount = getExactStoredCount(master, matcher);
+            int currentCount = getExactStoredCount(master, matcher, template);
             if (currentCount >= targetCount) {
                 return;
             }
