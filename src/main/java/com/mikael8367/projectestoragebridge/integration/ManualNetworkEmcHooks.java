@@ -2,7 +2,6 @@ package com.mikael8367.projectestoragebridge.integration;
 
 import com.mikael8367.projectestoragebridge.ProjectEStorageBridge;
 import com.mikael8367.projectestoragebridge.block.TileGreenStorageCable;
-import com.mikael8367.projectestoragebridge.integration.ManualConversionGuard;
 import com.mikael8367.projectestoragebridge.network.BridgeNetwork;
 import moze_intel.projecte.api.ProjectEAPI;
 import moze_intel.projecte.api.capabilities.IKnowledgeProvider;
@@ -20,7 +19,6 @@ public final class ManualNetworkEmcHooks {
 
     // Enabled only for explicit player cursor/shift-click deposits into bridge-cable SSN networks.
     static final boolean CONVERSION_HOOKS_ENABLED = true;
-    private static final ManualConversionGuard CONVERSION_GUARD = new ManualConversionGuard();
 
     private ManualNetworkEmcHooks() {
     }
@@ -125,7 +123,7 @@ public final class ManualNetworkEmcHooks {
         // A bridge-cable deposit is a conversion transaction, not a physical
         // storage insertion. It must work even when every SSN inventory is full.
         UUID playerId = player.getUniqueID();
-        if (!CONVERSION_GUARD.tryAcquire(playerId)) {
+        if (!VirtualWithdrawalGuard.tryAcquire(playerId)) {
             logWarn("Rejected a re-entrant SSN-to-EMC conversion for player " + player.getName()
                 + "; the submitted item stack was retained.");
             return submittedCount;
@@ -133,7 +131,7 @@ public final class ManualNetworkEmcHooks {
         try {
             return convertDirectlyToEmc(player, provider, template, unitSellValue, submittedCount);
         } finally {
-            CONVERSION_GUARD.release(playerId);
+            VirtualWithdrawalGuard.release(playerId);
         }
     }
 
@@ -310,15 +308,27 @@ public final class ManualNetworkEmcHooks {
                                                                ItemStack template,
                                                                boolean learnedHere,
                                                                int promotionState) {
-        if (promotionState > 0) {
-            // A table-temporary entry was removed from its cleanup ledger. Restore
-            // that ownership before returning the deposited item to the cursor.
-            return NetworkTransmutationEvents.restoreTemporaryKnowledge(player, template);
-        }
+        return recoverKnowledgeAfterFailedCredit(
+            learnedHere, promotionState,
+            () -> rollbackKnowledge(provider, template),
+            () -> NetworkTransmutationEvents.restoreTemporaryKnowledge(player, template)
+        );
+    }
+
+    static boolean recoverKnowledgeAfterFailedCredit(boolean learnedHere, int promotionState,
+                                                     java.util.function.BooleanSupplier rollback,
+                                                     java.util.function.BooleanSupplier restoreTemporary) {
         if (learnedHere) {
-            return rollbackKnowledge(provider, template);
+            // The entry did not exist before this deposit. Even if a stale temporary
+            // claim was promoted, restore the original absence, not the stale claim.
+            // Keeping that claim could later delete knowledge the player relearns.
+            return rollback.getAsBoolean();
         }
-        // Knowledge was already permanent and was not changed by this conversion.
+        if (promotionState > 0) {
+            // Existing temporary knowledge was promoted: restore its ownership.
+            return restoreTemporary.getAsBoolean();
+        }
+        // Existing permanent knowledge was not changed by this conversion.
         return true;
     }
 

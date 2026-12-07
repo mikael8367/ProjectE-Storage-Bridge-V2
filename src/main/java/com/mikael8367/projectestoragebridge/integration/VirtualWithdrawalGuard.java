@@ -4,7 +4,7 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 
-/** Prevents nested virtual withdrawals for the same player during one transaction. */
+/** Prevents nested bridge EMC withdrawals and deposits for the same player. */
 final class VirtualWithdrawalGuard {
 
     private static final Set<UUID> IN_PROGRESS = new HashSet<>();
