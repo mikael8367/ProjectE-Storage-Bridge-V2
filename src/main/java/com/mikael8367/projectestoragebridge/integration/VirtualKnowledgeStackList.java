@@ -62,7 +62,8 @@ final class VirtualKnowledgeStackList {
 
             List<ItemStack> candidates = bucketFor(virtualStack);
             for (ItemStack existing : candidates) {
-                if (ItemHandlerHelper.canItemStacksStack(existing, virtualStack)) {
+                if (ItemHandlerHelper.canItemStacksStack(existing, virtualStack)
+                    && VirtualKnowledgeNetworkHooks.isSafeVirtualTemplate(existing)) {
                     existing.setCount(VirtualKnowledgeStackMath.saturatedAdd(
                         existing.getCount(), virtualCount
                     ));
