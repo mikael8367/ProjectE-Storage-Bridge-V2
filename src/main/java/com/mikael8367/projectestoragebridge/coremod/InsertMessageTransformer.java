@@ -12,8 +12,6 @@ import org.objectweb.asm.tree.FieldNode;
 import org.objectweb.asm.tree.InsnList;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
-import org.objectweb.asm.tree.LabelNode;
-import org.objectweb.asm.tree.JumpInsnNode;
 import org.objectweb.asm.tree.InsnNode;
 import org.objectweb.asm.tree.LocalVariableNode;
 import org.objectweb.asm.tree.VarInsnNode;
@@ -162,19 +160,17 @@ public final class InsertMessageTransformer implements IClassTransformer {
                 return basicClass;
             }
 
-            LabelNode useOriginal = new LabelNode();
-            InsnList hook = new InsnList();
-            hook.add(new VarInsnNode(Opcodes.ALOAD, 0));
-            hook.add(new VarInsnNode(Opcodes.ILOAD, 1));
-            hook.add(new MethodInsnNode(Opcodes.INVOKESTATIC, VIRTUAL_HOOK_OWNER,
-                "clearBridgeCraftingRecipe",
-                "(Lnet/minecraft/entity/player/EntityPlayerMP;Z)Z", false));
-            hook.add(new JumpInsnNode(Opcodes.IFEQ, useOriginal));
-            hook.add(new InsnNode(Opcodes.RETURN));
-            hook.add(useOriginal);
-            target.instructions.insert(hook);
+            // Replace the body rather than adding a conditional branch. The
+            // transformer writes COMPUTE_MAXS only, so retaining original
+            // StackMapTable frames while introducing a new branch is unsafe.
+            target.instructions.clear();
+            target.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            target.instructions.add(new VarInsnNode(Opcodes.ILOAD, 1));
+            target.instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC, VIRTUAL_HOOK_OWNER,
+                "clearBridgeCraftingRecipe", descriptor, false));
+            target.instructions.add(new InsnNode(Opcodes.RETURN));
 
-            log("SSN recipe clear now safely returns unaccepted bridge ingredients to the player.");
+            log("SSN recipe clear now uses the bridge-safe crafting matrix return handler.");
             return writeClass(node);
         } catch (Throwable error) {
             log("Could not transform SSN ClearRecipeMessage: " + error);
