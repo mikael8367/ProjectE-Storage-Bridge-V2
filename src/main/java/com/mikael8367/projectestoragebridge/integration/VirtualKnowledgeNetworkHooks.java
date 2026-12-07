@@ -707,10 +707,10 @@ public final class VirtualKnowledgeNetworkHooks {
      * inserted by this transaction. Unknown EMC-holder callbacks fail closed.
      */
     static boolean sameExactPhysicalVariant(ItemStack first, ItemStack second) {
-        return first != null && !first.isEmpty() && second != null && !second.isEmpty()
-            && !(first.getItem() instanceof IItemEmc)
-            && !(second.getItem() instanceof IItemEmc)
-            && sameExactSerializedVariant(first, second);
+        // This comparison never calls IItemEmc methods. It uses only the serialized
+        // stack identity so physical stock deltas can still be measured for EMC
+        // holders without invoking their untrusted EMC callbacks.
+        return sameExactSerializedVariant(first, second);
     }
 
     /** Compares the item, metadata, ordinary NBT and serialized Forge capability data. */
