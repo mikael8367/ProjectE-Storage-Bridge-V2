@@ -1,4 +1,4 @@
-name: Validate Forge Mod
+name: Build Forge Mod JAR
 
 on:
   push:
@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 jobs:
-  validate:
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout source
@@ -30,6 +30,13 @@ jobs:
         with:
           gradle-version: '5.6.4'
 
-      # The test task compiles main/test classes but does not execute the jar task.
-      - name: Compile sources and run tests (no JAR packaging)
-        run: gradle --no-daemon clean test
+      - name: Compile, run tests and build JAR
+        run: gradle --no-daemon clean test jar
+
+      - name: Upload JAR artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ProjectE-Storage-Bridge-Minecraft-1.12.2
+          path: build/libs/*.jar
+          if-no-files-found: error
+          retention-days: 30
