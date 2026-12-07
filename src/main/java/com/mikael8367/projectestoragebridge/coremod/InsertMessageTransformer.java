@@ -527,7 +527,7 @@ public final class InsertMessageTransformer implements IClassTransformer {
                 "(Lnet/minecraft/entity/player/EntityPlayer;Lnet/minecraft/item/ItemStack;)"
                     + "Lnet/minecraft/item/ItemStack;";
             final String requestDescriptor =
-                "(Lmrriegel/storagenetwork/data/ItemStackMatcher;IZ)"
+                "(Lmrriegel/storagenetwork/api/data/IItemStackMatcher;IZ)"
                     + "Lnet/minecraft/item/ItemStack;";
             final String resolverDescriptor =
                 "(Lnet/minecraft/item/ItemStack;"
@@ -597,7 +597,7 @@ public final class InsertMessageTransformer implements IClassTransformer {
             int recipeSnapshotLocal = -1;
             int matrixIndexLocal = -1;
             int recipeSnapshotMatches = 0;
-            int matrixIndexMatches = 0;
+            boolean matrixIndexAmbiguous = false;
             for (Object localObject : target.localVariables) {
                 LocalVariableNode local = (LocalVariableNode) localObject;
                 boolean inScope = isBefore(local.start, physicalRequest)
@@ -610,11 +610,17 @@ public final class InsertMessageTransformer implements IClassTransformer {
                     recipeSnapshotMatches++;
                 }
                 if ("i".equals(local.name) && "I".equals(local.desc)) {
-                    matrixIndexLocal = local.index;
-                    matrixIndexMatches++;
+                    // The pinned SSN class reuses the same local index for both
+                    // loops; javac emits duplicate LVT entries for that same slot.
+                    // Accept repeated entries only when they point to the same index.
+                    if (matrixIndexLocal < 0) {
+                        matrixIndexLocal = local.index;
+                    } else if (matrixIndexLocal != local.index) {
+                        matrixIndexAmbiguous = true;
+                    }
                 }
             }
-            if (recipeSnapshotMatches != 1 || matrixIndexMatches != 1
+            if (recipeSnapshotMatches != 1 || matrixIndexAmbiguous
                 || recipeSnapshotLocal < 0 || matrixIndexLocal < 0) {
                 log("SSN crafting restock recipe snapshot/index locals were missing or ambiguous; class left untouched.");
                 return basicClass;
