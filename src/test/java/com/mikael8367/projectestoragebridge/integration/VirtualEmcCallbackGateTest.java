@@ -1,6 +1,7 @@
 package com.mikael8367.projectestoragebridge.integration;
 
 import moze_intel.projecte.api.item.IItemEmc;
+import moze_intel.projecte.api.capabilities.IKnowledgeProvider;
 import moze_intel.projecte.gameObjs.items.KleinStar;
 import net.minecraft.init.Bootstrap;
 import net.minecraft.item.Item;
@@ -8,6 +9,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraftforge.items.IItemHandler;
 import org.junit.BeforeClass;
 import org.junit.Test;
+import java.lang.reflect.Proxy;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -49,6 +51,26 @@ public final class VirtualEmcCallbackGateTest {
 
         assertFalse(VirtualKnowledgeNetworkHooks.areEmcSlotsSafe(handler));
         assertEquals("special slot 8 must be scanned without callbacks", 0, thirdParty.callbacks);
+    }
+
+    @Test
+    public void temporaryTransmutationRejectsIItemEmcBeforeStoredEmcCallback() {
+        CallbackCountingEmcItem thirdParty = new CallbackCountingEmcItem();
+        assertFalse(NetworkTransmutationEvents.isSafeTransmutationKnowledgeCandidate(new ItemStack(thirdParty)));
+        assertEquals("temporary knowledge preflight must not invoke getStoredEmc", 0, thirdParty.callbacks);
+    }
+
+    @Test
+    public void temporaryTransmutationRequiresTheExactProjectEProvider() {
+        final int[] callbacks = {0};
+        IKnowledgeProvider customProvider = (IKnowledgeProvider) Proxy.newProxyInstance(
+            IKnowledgeProvider.class.getClassLoader(), new Class<?>[] {IKnowledgeProvider.class},
+            (proxy, method, args) -> {
+                callbacks[0]++;
+                throw new AssertionError("untrusted provider callback must not run");
+            });
+        assertFalse(NetworkTransmutationEvents.isSafeTemporaryKnowledgeProvider(customProvider));
+        assertEquals("provider gate must inspect the provider class without invoking it", 0, callbacks[0]);
     }
 
     @Test
