@@ -707,11 +707,17 @@ public final class VirtualKnowledgeNetworkHooks {
      * inserted by this transaction. Unknown EMC-holder callbacks fail closed.
      */
     static boolean sameExactPhysicalVariant(ItemStack first, ItemStack second) {
+        return first != null && !first.isEmpty() && second != null && !second.isEmpty()
+            && !(first.getItem() instanceof IItemEmc)
+            && !(second.getItem() instanceof IItemEmc)
+            && sameExactSerializedVariant(first, second);
+    }
+
+    /** Compares the item, metadata, ordinary NBT and serialized Forge capability data. */
+    static boolean sameExactSerializedVariant(ItemStack first, ItemStack second) {
         if (first == null || first.isEmpty() || second == null || second.isEmpty()
             || first.getItem() != second.getItem()
             || first.getMetadata() != second.getMetadata()
-            || first.getItem() instanceof IItemEmc
-            || second.getItem() instanceof IItemEmc
             || !ItemStack.areItemStackTagsEqual(first, second)) {
             return false;
         }
@@ -726,7 +732,7 @@ public final class VirtualKnowledgeNetworkHooks {
             return !firstHasCaps
                 || firstNbt.getCompoundTag("ForgeCaps").equals(secondNbt.getCompoundTag("ForgeCaps"));
         } catch (RuntimeException error) {
-            logWarn("Could not compare full physical item capability data; count reconciliation refused.", error);
+            logWarn("Could not compare full item and capability data; exact variant check refused.", error);
             return false;
         }
     }
@@ -769,10 +775,8 @@ public final class VirtualKnowledgeNetworkHooks {
         if (firstEmpty || secondEmpty) {
             return firstEmpty == secondEmpty;
         }
-        return first.getItem() == second.getItem()
-            && first.getMetadata() == second.getMetadata()
-            && first.getCount() == second.getCount()
-            && ItemStack.areItemStackTagsEqual(first, second);
+        return sameExactSerializedVariant(first, second)
+            && first.getCount() == second.getCount();
     }
 
     /**
@@ -911,10 +915,7 @@ public final class VirtualKnowledgeNetworkHooks {
                 readError);
             return -1;
         }
-        if (actual == null || actual.isEmpty()
-            || actual.getItem() != result.getItem()
-            || actual.getMetadata() != result.getMetadata()
-            || !ItemStack.areItemStackTagsEqual(actual, result)) {
+        if (!sameExactSerializedVariant(actual, result)) {
             return 0;
         }
 
@@ -1012,7 +1013,7 @@ public final class VirtualKnowledgeNetworkHooks {
             ItemStack combined;
             if (current == null || current.isEmpty()) {
                 combined = remainder.copy();
-            } else if (ItemHandlerHelper.canItemStacksStack(current, remainder)) {
+            } else if (sameExactSerializedVariant(current, remainder)) {
                 combined = current.copy();
                 int capacity = Math.max(0, combined.getMaxStackSize() - combined.getCount());
                 int moved = Math.min(capacity, remainder.getCount());
