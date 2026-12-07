@@ -34,7 +34,8 @@ public class FailClosedSafetyTest {
             "src/main/java/com/mikael8367/projectestoragebridge/integration/VirtualKnowledgeNetworkHooks.java")),
             StandardCharsets.UTF_8);
         assertTrue(source.contains("TileGreenStorageCable.networkContainsBridgeCable(master)"));
-        assertTrue(source.contains("transmutation.removeEmc(totalCost)"));
+        assertTrue(source.contains("VirtualEmcDebit.execute(debitPlan, totalCost)"));
+        assertFalse(source.contains("transmutation.removeEmc(totalCost)"));
     }
 
     @Test

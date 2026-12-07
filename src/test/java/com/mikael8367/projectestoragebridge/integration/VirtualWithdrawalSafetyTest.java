@@ -26,6 +26,7 @@ public class VirtualWithdrawalSafetyTest {
                     if ("removeEmc".equals(call.name)) debit = true;
                 }
                 if (call.owner.endsWith("/VirtualDebitVerification") && "isExactDebit".equals(call.name)) verify = true;
+                if (call.owner.endsWith("/VirtualEmcDebit") && "execute".equals(call.name)) debit = true;
                 if (call.owner.endsWith("/VirtualWithdrawalGuard") && "tryAcquire".equals(call.name)) acquire = true;
                 if (call.owner.endsWith("/VirtualWithdrawalGuard") && "release".equals(call.name)) release = true;
                 if (call.owner.endsWith("/VirtualTemplateMatcher") && "findExactMatch".equals(call.name)) matcher = true;
