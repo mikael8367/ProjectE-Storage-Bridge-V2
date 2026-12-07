@@ -31,7 +31,9 @@ public final class VirtualEmcDebitIsolatedTest {
         verifiedThrowingExtractionRestoresMeasuredDelta();
         failedRollbackDoesNotClaimSuccess();
         invalidPlanDoesNotMutateAnything();
-        System.out.println("VirtualEmcDebitIsolatedTest: 13 cases passed");
+        committedDebitCanBeRolledBackExactlyOnce();
+        committedRollbackRefusesConcurrentSourceChangesBeforeAnyRestore();
+        System.out.println("VirtualEmcDebitIsolatedTest: 15 cases passed");
     }
 
     private static void shortStarExtractionRestoresTheSameStarAndNeverTouchesProvider() {
@@ -186,6 +188,31 @@ public final class VirtualEmcDebitIsolatedTest {
         VirtualEmcDebit.Result result = debit(51L, step(source, 50L));
         check(!result.isDebited() && result.isRollbackVerified(), "mismatched plan should reject before mutation");
         check(source.extractCalls == 0 && source.balance == 50L, "invalid plan must not change EMC");
+    }
+
+    private static void committedDebitCanBeRolledBackExactlyOnce() {
+        FakeSource star = new FakeSource("star", 10L);
+        FakeSource provider = new FakeSource("provider", 4L);
+        VirtualEmcDebit.Result result = debit(10L, step(star, 6L), step(provider, 4L));
+        check(result.isDebited(), "exact debit should commit before a delivery rollback");
+        check(star.balance == 4L && provider.balance == 0L, "exact planned EMC should be debited");
+        check(result.rollbackCommittedIfUnchanged(), "unchanged committed sources should restore exactly");
+        check(star.balance == 10L && provider.balance == 4L, "rollback should restore every source to its baseline");
+        check(result.isRolledBack(), "successful compensation must be recorded");
+        check(!result.rollbackCommittedIfUnchanged(), "the same transaction must never be refunded twice");
+    }
+
+    private static void committedRollbackRefusesConcurrentSourceChangesBeforeAnyRestore() {
+        FakeSource star = new FakeSource("star", 10L);
+        FakeSource provider = new FakeSource("provider", 4L);
+        VirtualEmcDebit.Result result = debit(10L, step(star, 6L), step(provider, 4L));
+        check(result.isDebited(), "source debit should be exact before external mutation");
+        provider.balance = 1L; // simulate another mod/player changing one source after the debit
+        check(!result.rollbackCommittedIfUnchanged(), "changed source must block the whole compensation");
+        check(star.balance == 4L && provider.balance == 1L,
+            "preflight must not partially restore an earlier source before detecting a conflict");
+        check(star.restoreCalls == 0 && provider.restoreCalls == 0,
+            "no restore callback may run when any planned source changed");
     }
 
     private static VirtualEmcDebit.Result debit(long total, VirtualEmcDebit.Step... steps) {

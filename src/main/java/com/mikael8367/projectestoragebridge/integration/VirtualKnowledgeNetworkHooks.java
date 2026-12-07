@@ -14,6 +14,7 @@ import mrriegel.storagenetwork.data.ItemStackMatcher;
 import mrriegel.storagenetwork.block.master.TileMaster;
 import mrriegel.storagenetwork.util.UtilTileEntity;
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.math.MathHelper;
 import net.minecraftforge.items.ItemHandlerHelper;
@@ -44,6 +45,9 @@ public final class VirtualKnowledgeNetworkHooks {
     // Manual item-to-EMC conversion is handled by ManualNetworkEmcHooks and is
     // enabled only for explicit server-side cursor and player-inventory shift-click deposits.
     static final boolean VIRTUAL_KNOWLEDGE_HOOKS_ENABLED = true;
+
+    private static final ThreadLocal<Boolean> CAPTURE_CRAFTING_DEBIT = new ThreadLocal<>();
+    private static final ThreadLocal<CraftingDebitReceipt> CRAFTING_DEBIT_RECEIPT = new ThreadLocal<>();
 
     private static final ReferenceQueue<List<ItemStack>> PHYSICAL_LIST_QUEUE = new ReferenceQueue<>();
     private static final Map<IdentityWeakListKey, Map<PhysicalItemKey, List<ItemStack>>> PHYSICAL_MERGE_INDEX =
@@ -431,31 +435,48 @@ public final class VirtualKnowledgeNetworkHooks {
             try {
                 totalEmcAfter = getRawAvailableEmc(provider);
             } catch (RuntimeException readError) {
-                // Per-source checks passed, but an unreadable aggregate or callback
-                // effect prevents proving the whole-account delta. Do not issue items
-                // and do not reverse sources whose current state is now unknown.
+                // Try to compensate only if every selected source still has its exact
+                // post-debit balance. Never overwrite an intervening EMC mutation.
+                boolean sourcesRestored = rollbackCommittedWithdrawal(
+                    debitResult, provider, player, totalEmcBefore,
+                    "aggregate EMC read failed after virtual withdrawal"
+                );
                 logWarn("Uncertain virtual withdrawal: cannot read aggregate EMC after verified source debits; player="
                     + player.getName() + ", item=" + template + ", virtualCount=" + amount
                     + ", expectedCost=" + totalCost + ", EMC before=" + totalEmcBefore
-                    + ". No item or speculative refund was issued.", readError);
-                syncProviderSafely(provider, player, "after an uncertain virtual EMC debit");
+                    + ", sourceRollbackVerified=" + sourcesRestored
+                    + ". No virtual item was delivered.", readError);
                 return physicalResult;
             }
 
             if (!VirtualDebitVerification.isExactDebit(totalEmcBefore, totalEmcAfter, totalCost)) {
-                // A callback may have changed another source after the verified debit.
-                // Never refund this ambiguous aggregate delta or issue virtual items.
+                // Restore only when all selected sources remain at the exact values
+                // written by this debit. External source changes block compensation.
+                boolean sourcesRestored = rollbackCommittedWithdrawal(
+                    debitResult, provider, player, totalEmcBefore,
+                    "aggregate EMC delta mismatch after virtual withdrawal"
+                );
                 logWarn("Uncertain virtual withdrawal: verified source debits but aggregate EMC delta differs; player="
                     + player.getName() + ", item=" + template + ", virtualCount=" + amount
                     + ", expectedCost=" + totalCost + ", EMC before=" + totalEmcBefore
-                    + ", EMC after=" + totalEmcAfter + ". No item or speculative refund was issued.");
-                syncProviderSafely(provider, player, "after an unexpected aggregate EMC delta");
+                    + ", EMC after=" + totalEmcAfter + ", sourceRollbackVerified="
+                    + sourcesRestored + ". No virtual item was delivered.");
                 return physicalResult;
             }
 
             // Preserve ProjectE's scoreboard update performed by native removeEmc.
             // Sync/scoreboard failures do not reverse an already verified debit.
             syncProviderSafely(provider, player, "after a committed virtual EMC debit");
+
+            // Crafting restock uses a dedicated placement helper. Keep a one-call,
+            // thread-local receipt so it can compensate this exact debit if the
+            // crafting matrix does not actually accept the item. Ordinary terminal
+            // requests never create or retain this receipt.
+            if (Boolean.TRUE.equals(CAPTURE_CRAFTING_DEBIT.get())) {
+                CRAFTING_DEBIT_RECEIPT.set(new CraftingDebitReceipt(
+                    debitResult, provider, player, totalEmcBefore
+                ));
+            }
 
             // SSN delivers the result for both shift-click and cursor requests.
             // A separate delivery here could be repeated after a partial failure.
@@ -469,6 +490,195 @@ public final class VirtualKnowledgeNetworkHooks {
         }
 
         return physicalResult;
+    }
+
+    private static final class CraftingDebitReceipt {
+        private final VirtualEmcDebit.Result debit;
+        private final IKnowledgeProvider provider;
+        private final EntityPlayerMP player;
+        private final BigInteger aggregateBefore;
+
+        private CraftingDebitReceipt(VirtualEmcDebit.Result debit,
+                                     IKnowledgeProvider provider,
+                                     EntityPlayerMP player,
+                                     BigInteger aggregateBefore) {
+            this.debit = debit;
+            this.provider = provider;
+            this.player = player;
+            this.aggregateBefore = aggregateBefore;
+        }
+    }
+
+    /**
+     * Completes SSN's post-craft ingredient refill as one synchronous operation.
+     * It owns matrix placement so a virtual EMC debit is never separated from its
+     * delivery check. The method always returns EMPTY after handling a valid matrix;
+     * SSN's original conditional setter is therefore skipped and cannot place twice.
+     */
+    public static ItemStack resolveCraftingRestock(ItemStack physicalResult,
+                                                    EntityPlayerMP player,
+                                                    TileMaster master,
+                                                    ItemStack requested,
+                                                    InventoryCrafting matrix,
+                                                    int matrixSlot,
+                                                    int mouseButton,
+                                                    boolean ctrl,
+                                                    boolean shift) {
+        if (player == null || player.world == null || player.world.isRemote
+            || matrix == null || matrixSlot < 0 || matrixSlot >= matrix.getSizeInventory()) {
+            return physicalResult == null ? ItemStack.EMPTY : physicalResult;
+        }
+
+        if (physicalResult != null && !physicalResult.isEmpty()) {
+            placeCraftingResultOrReturn(player, matrix, matrixSlot, physicalResult);
+            return ItemStack.EMPTY;
+        }
+        if (!VIRTUAL_KNOWLEDGE_HOOKS_ENABLED || master == null
+            || requested == null || requested.isEmpty()) {
+            return ItemStack.EMPTY;
+        }
+
+        CRAFTING_DEBIT_RECEIPT.remove();
+        CAPTURE_CRAFTING_DEBIT.set(Boolean.TRUE);
+        final ItemStack virtualResult;
+        final CraftingDebitReceipt receipt;
+        try {
+            virtualResult = resolveVirtualRequest(
+                ItemStack.EMPTY, player, master, requested, mouseButton, ctrl, shift
+            );
+            receipt = CRAFTING_DEBIT_RECEIPT.get();
+        } finally {
+            CAPTURE_CRAFTING_DEBIT.remove();
+            CRAFTING_DEBIT_RECEIPT.remove();
+        }
+
+        if (virtualResult == null || virtualResult.isEmpty()) {
+            return ItemStack.EMPTY;
+        }
+
+        int placed = placeCraftingResult(matrix, matrixSlot, virtualResult);
+        if (placed < 0) {
+            // The matrix cannot be inspected; the candidate may already be present.
+            // Keep the debit and do not issue another copy to the player.
+            logWarn("Could not verify virtual crafting ingredient placement; retaining its EMC debit and refusing a second delivery.");
+            return ItemStack.EMPTY;
+        }
+        if (placed == virtualResult.getCount()) {
+            return ItemStack.EMPTY;
+        }
+
+        int missing = Math.max(0, virtualResult.getCount() - placed);
+        if (missing == 0) {
+            return ItemStack.EMPTY;
+        }
+
+        // If placement did not complete, first restore every EMC source only when
+        // all remain at the exact post-debit values. If any source changed, keep the
+        // debit and deliver just the missing item count to the player instead.
+        boolean rolledBack = placed == 0 && receipt != null && rollbackCommittedWithdrawal(
+            receipt.debit, receipt.provider, receipt.player, receipt.aggregateBefore,
+            "crafting matrix rejected a virtual ingredient"
+        );
+        if (rolledBack) {
+            logWarn("Virtual crafting restock was cancelled and EMC was restored because the matrix did not accept the ingredient.");
+            return ItemStack.EMPTY;
+        }
+
+        ItemStack remainder = virtualResult.copy();
+        remainder.setCount(missing);
+        returnCraftingRemainderToPlayer(player, remainder);
+        logWarn("Crafting matrix accepted only " + placed + " of " + virtualResult.getCount()
+            + " virtual ingredient(s); the remainder was returned to the player and its EMC debit was retained.");
+        return ItemStack.EMPTY;
+    }
+
+    private static void placeCraftingResultOrReturn(EntityPlayerMP player,
+                                                     InventoryCrafting matrix,
+                                                     int matrixSlot,
+                                                     ItemStack result) {
+        int placed = placeCraftingResult(matrix, matrixSlot, result);
+        if (placed < 0) {
+            logWarn("Could not inspect physical crafting ingredient placement; refusing another delivery to avoid duplication.");
+            return;
+        }
+        int missing = Math.max(0, result.getCount() - placed);
+        if (missing > 0) {
+            ItemStack remainder = result.copy();
+            remainder.setCount(missing);
+            returnCraftingRemainderToPlayer(player, remainder);
+            logWarn("Physical crafting ingredient could not be fully placed in the matrix; the unplaced items were returned to the player.");
+        }
+    }
+
+    /**
+     * Returns the count confirmed in the target slot. -1 means the slot could not
+     * be inspected, so the caller must not return another copy to the player.
+     */
+    private static int placeCraftingResult(InventoryCrafting matrix, int matrixSlot,
+                                           ItemStack result) {
+        if (result == null || result.isEmpty()) {
+            return 0;
+        }
+        try {
+            matrix.setInventorySlotContents(matrixSlot, result.copy());
+        } catch (RuntimeException setError) {
+            logWarn("Could not place an ingredient in the SSN crafting matrix; checking the slot before recovery.",
+                setError);
+        }
+
+        final ItemStack actual;
+        try {
+            actual = matrix.getStackInSlot(matrixSlot);
+        } catch (RuntimeException readError) {
+            logWarn("Could not inspect the SSN crafting slot after placement; refusing a second delivery to avoid duplication.",
+                readError);
+            return -1;
+        }
+        if (actual == null || actual.isEmpty()
+            || actual.getItem() != result.getItem()
+            || actual.getMetadata() != result.getMetadata()
+            || !ItemStack.areItemStackTagsEqual(actual, result)) {
+            return 0;
+        }
+
+        int expected = result.getCount();
+        if (actual.getCount() > expected) {
+            // The target slot was empty immediately before SSN's restock branch.
+            // Cap an unexpected increase so the same transaction cannot create extras.
+            actual.setCount(expected);
+            try {
+                matrix.setInventorySlotContents(matrixSlot, actual);
+            } catch (RuntimeException notifyError) {
+                logWarn("Could not notify the crafting matrix after capping an unexpected ingredient count.",
+                    notifyError);
+            }
+        }
+        return Math.min(expected, Math.max(0, actual.getCount()));
+    }
+
+    private static void returnCraftingRemainderToPlayer(EntityPlayerMP player, ItemStack remainder) {
+        if (player == null || remainder == null || remainder.isEmpty()) {
+            return;
+        }
+        ItemStack pending = remainder.copy();
+        try {
+            player.inventory.addItemStackToInventory(pending);
+        } catch (RuntimeException inventoryError) {
+            // The inventory callback may have partially accepted the stack. Do not
+            // drop a guessed copy after an exception because that could duplicate it.
+            logWarn("Could not verify delivery of an unplaced crafting ingredient to player inventory; no speculative drop was made.",
+                inventoryError);
+            return;
+        }
+        if (!pending.isEmpty()) {
+            try {
+                if (player.dropItem(pending, false) == null) {
+                    logWarn("Could not spawn the remaining crafting ingredient after inventory delivery.");
+                }
+            } catch (RuntimeException dropError) {
+                logWarn("Could not drop the remaining crafting ingredient after inventory delivery.", dropError);
+            }
+        }
     }
 
     /**
@@ -709,7 +919,8 @@ public final class VirtualKnowledgeNetworkHooks {
             }
             KleinStar verified = (KleinStar) live.getItem();
             long current = verified.getStoredEmc(live);
-            if (amount <= 0L || current != expectedAfter || expectedBefore < expectedAfter
+            if (amount <= 0L || current != expectedAfter || expectedAfter < 0L
+                || expectedBefore < 0L || expectedBefore < expectedAfter
                 || expectedBefore - expectedAfter != amount) {
                 return false;
             }
@@ -751,18 +962,75 @@ public final class VirtualKnowledgeNetworkHooks {
         }
 
         @Override
-        public boolean canCommitAfterThrow() {
-            // Only the inspected PE1.4.1 DefaultImpl has a callback-free get/set
-            // pair. Custom capability providers remain fail-closed after any throw.
+        public boolean canRestore() {
+            // The exact PE1.4.1 DefaultImpl was inspected: getEmc/setEmc are plain
+            // field accessors with no third-party callbacks. Subclasses/providers
+            // are never trusted by this adapter.
             return isTrustedProjectEDefaultProvider(provider);
         }
 
         @Override
+        public boolean canRecoverAfterThrow() {
+            return canRestore();
+        }
+
+        @Override
+        public boolean canCommitAfterThrow() {
+            return canRestore();
+        }
+
+        @Override
         public boolean restore(long amount, long expectedAfter, long expectedBefore) {
-            // Provider capability callbacks have not been audited for safe compensation.
-            // Extraction remains available; never call setEmc speculatively to refund.
+            if (!canRestore() || amount <= 0L || expectedAfter < 0L
+                || expectedBefore < 0L || expectedBefore < expectedAfter
+                || expectedBefore - expectedAfter != amount
+                || provider.getEmc() != expectedAfter) {
+                return false;
+            }
+            provider.setEmc(expectedBefore);
+            return provider.getEmc() == expectedBefore;
+        }
+    }
+
+    /**
+     * Attempts a one-shot rollback after a verified virtual debit only if every
+     * selected source still has its exact post-debit balance. Concurrent mutations
+     * make compensation fail closed rather than overwriting another mod's EMC.
+     */
+    private static boolean rollbackCommittedWithdrawal(VirtualEmcDebit.Result debitResult,
+                                                       IKnowledgeProvider provider,
+                                                       EntityPlayerMP player,
+                                                       BigInteger expectedAggregateBefore,
+                                                       String context) {
+        if (debitResult == null || !debitResult.isDebited()) {
             return false;
         }
+        boolean restored = debitResult.rollbackCommittedIfUnchanged();
+        if (!restored) {
+            for (RuntimeException failure : debitResult.getRollbackFailures()) {
+                logWarn("Virtual EMC compensation diagnostic (" + context + "): "
+                    + failure.getMessage(), failure);
+            }
+            logWarn("Virtual EMC source rollback was not verified (" + context
+                + "). No item was issued and no source was overwritten.");
+            syncProviderSafely(provider, player, "after an unverified virtual EMC compensation");
+            return false;
+        }
+
+        boolean aggregateRestored = false;
+        try {
+            aggregateRestored = expectedAggregateBefore != null
+                && expectedAggregateBefore.equals(getRawAvailableEmc(provider));
+        } catch (RuntimeException readError) {
+            logWarn("Selected EMC sources were restored, but aggregate EMC could not be re-read ("
+                + context + ").", readError);
+        }
+        syncProviderSafely(provider, player, "after verified virtual EMC compensation");
+        if (!aggregateRestored) {
+            logWarn("Selected EMC sources were restored (" + context
+                + "), but the whole-account aggregate did not verify against its prior snapshot.");
+        }
+        return true;
     }
 
     private static void syncProviderSafely(IKnowledgeProvider provider, EntityPlayerMP player, String context) {

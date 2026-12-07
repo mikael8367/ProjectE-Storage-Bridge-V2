@@ -46,21 +46,80 @@ final class VirtualEmcDebit {
         private final boolean attempted;
         private final String reason;
         private final List<RuntimeException> failures;
+        private final List<Change> committedChanges;
+        private final List<RuntimeException> rollbackFailures = new ArrayList<>();
+        private boolean rolledBack;
 
         private Result(boolean debited, boolean rollbackVerified, boolean attempted,
                        String reason, List<RuntimeException> failures) {
+            this(debited, rollbackVerified, attempted, reason, failures,
+                Collections.<Change>emptyList());
+        }
+
+        private Result(boolean debited, boolean rollbackVerified, boolean attempted,
+                       String reason, List<RuntimeException> failures,
+                       List<Change> committedChanges) {
             this.debited = debited;
             this.rollbackVerified = rollbackVerified;
             this.attempted = attempted;
             this.reason = reason;
             this.failures = new ArrayList<>(failures);
+            this.committedChanges = new ArrayList<>(committedChanges);
         }
 
         boolean isDebited() { return debited; }
         boolean isRollbackVerified() { return rollbackVerified; }
         boolean wasAttempted() { return attempted; }
+        boolean isRolledBack() { return rolledBack; }
         String getReason() { return reason; }
         List<RuntimeException> getFailures() { return Collections.unmodifiableList(failures); }
+        synchronized List<RuntimeException> getRollbackFailures() {
+            return Collections.unmodifiableList(new ArrayList<>(rollbackFailures));
+        }
+
+        /**
+         * Compensates a verified, already-committed debit only if every source still
+         * has the exact post-debit balance. This is used when the caller cannot
+         * complete item delivery. It never writes over a concurrent EMC change and
+         * it can be executed only once.
+         */
+        synchronized boolean rollbackCommittedIfUnchanged() {
+            if (!debited || rolledBack || committedChanges.isEmpty()) {
+                return false;
+            }
+
+            // Preflight every source before changing any of them. An external balance
+            // mutation blocks the whole compensation; no partial refund is guessed.
+            for (Change change : committedChanges) {
+                if (!change.source.canRestore()) {
+                    rollbackFailures.add(new IllegalStateException(
+                        "Committed source cannot be safely restored: " + change.source.description()));
+                    return false;
+                }
+                try {
+                    long actual = change.source.readBalance();
+                    if (actual != change.after) {
+                        rollbackFailures.add(new IllegalStateException(
+                            "Committed source changed before compensation: " + change.source.description()
+                                + "; expected=" + change.after + ", actual=" + actual));
+                        return false;
+                    }
+                } catch (RuntimeException error) {
+                    rollbackFailures.add(error);
+                    return false;
+                }
+            }
+
+            for (int index = committedChanges.size() - 1; index >= 0; index--) {
+                Change change = committedChanges.get(index);
+                if (!safeRestore(change.source, change.amount, change.after,
+                    change.before, rollbackFailures)) {
+                    return false;
+                }
+            }
+            rolledBack = true;
+            return true;
+        }
     }
 
     private static final class Change {
@@ -140,9 +199,11 @@ final class VirtualEmcDebit {
                             // A narrowly whitelisted final source may commit an exact debit
                             // even though its setter threw after mutation. Never infer a debit
                             // from a net account delta or accept a partial source change.
+                            List<Change> committed = new ArrayList<>(changes);
+                            committed.add(new Change(step.source, step.amount, before, after));
                             return new Result(true, true, true,
                                 "exact final source debit verified after setter exception",
-                                failures);
+                                failures, committed);
                         }
                         measured = delta.signum() >= 0 && delta.compareTo(BigInteger.valueOf(Long.MAX_VALUE)) <= 0
                             ? delta.longValue() : Long.MIN_VALUE;
@@ -164,6 +225,24 @@ final class VirtualEmcDebit {
                             failures.add(new IllegalStateException("Post-throw balance delta is outside 0..requested at "
                                 + step.source.description() + "; before=" + before + ", after=" + after
                                 + ", requested=" + step.amount + ", observedDelta=" + delta));
+                        }
+                    } catch (RuntimeException readError) {
+                        failures.add(readError);
+                    }
+                }
+
+                // An audited setter may also be whitelisted for exact final-source
+                // commit. If its observed post-throw delta was not committable (partial
+                // or a non-final step), recover it through the same exact-source guard.
+                if (!currentRestored && measured != Long.MIN_VALUE
+                    && step.source.canRecoverAfterThrow() && step.source.canRestore()) {
+                    try {
+                        long after = step.source.readBalance();
+                        BigInteger delta = BigInteger.valueOf(before).subtract(BigInteger.valueOf(after));
+                        if (delta.signum() >= 0 && delta.compareTo(BigInteger.valueOf(step.amount)) <= 0) {
+                            measured = delta.longValue();
+                            currentRestored = measured == 0L && after == before
+                                || measured > 0L && safeRestore(step.source, measured, after, before, failures);
                         }
                     } catch (RuntimeException readError) {
                         failures.add(readError);
@@ -246,7 +325,8 @@ final class VirtualEmcDebit {
                 return rejected("final source read failed: " + change.source.description(), false, true, failures);
             }
         }
-        return new Result(true, true, true, "exact source debits verified", Collections.<RuntimeException>emptyList());
+        return new Result(true, true, true, "exact source debits verified",
+            Collections.<RuntimeException>emptyList(), changes);
     }
 
     private static boolean priorChangesStillExact(List<Change> changes, List<RuntimeException> failures) {

@@ -18,6 +18,8 @@ public class VirtualWithdrawalSafetyTest {
             }
             assertNotNull(resolver);
             boolean debit = false, verify = false, acquire = false, release = false, matcher = false;
+            boolean compensationRoute = false;
+            boolean compensationMethod = false;
             for (AbstractInsnNode instruction : resolver.instructions.toArray()) {
                 if (!(instruction instanceof MethodInsnNode)) continue;
                 MethodInsnNode call = (MethodInsnNode) instruction;
@@ -27,11 +29,30 @@ public class VirtualWithdrawalSafetyTest {
                 }
                 if (call.owner.endsWith("/VirtualDebitVerification") && "isExactDebit".equals(call.name)) verify = true;
                 if (call.owner.endsWith("/VirtualEmcDebit") && "execute".equals(call.name)) debit = true;
+                if (call.owner.endsWith("/VirtualKnowledgeNetworkHooks")
+                    && "rollbackCommittedWithdrawal".equals(call.name)) compensationRoute = true;
                 if (call.owner.endsWith("/VirtualWithdrawalGuard") && "tryAcquire".equals(call.name)) acquire = true;
                 if (call.owner.endsWith("/VirtualWithdrawalGuard") && "release".equals(call.name)) release = true;
                 if (call.owner.endsWith("/VirtualTemplateMatcher") && "findExactMatch".equals(call.name)) matcher = true;
             }
             assertTrue(debit && verify);
+            for (Object entry : node.methods) {
+                MethodNode method = (MethodNode) entry;
+                if (!"rollbackCommittedWithdrawal".equals(method.name)) continue;
+                for (AbstractInsnNode instruction : method.instructions.toArray()) {
+                    if (instruction instanceof MethodInsnNode) {
+                        MethodInsnNode call = (MethodInsnNode) instruction;
+                        if (call.owner.endsWith("/VirtualEmcDebit$Result")
+                            && "rollbackCommittedIfUnchanged".equals(call.name)) {
+                            compensationMethod = true;
+                        }
+                    }
+                }
+            }
+            assertTrue("failed post-debit verification must route through guarded compensation",
+                compensationRoute);
+            assertTrue("compensation must use the result's one-shot same-source rollback",
+                compensationMethod);
             assertTrue(acquire && release);
             assertTrue(matcher);
         }

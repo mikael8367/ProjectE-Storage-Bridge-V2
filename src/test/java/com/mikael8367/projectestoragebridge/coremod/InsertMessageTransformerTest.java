@@ -236,6 +236,7 @@ public class InsertMessageTransformerTest {
         int requestIndex = -1;
         int resolverIndex = -1;
         boolean foundOnTake = false;
+        boolean matrixAccessor = false;
         int instructionIndex = 0;
         for (Object methodObject : node.methods) {
             MethodNode method = (MethodNode) methodObject;
@@ -251,14 +252,20 @@ public class InsertMessageTransformerTest {
                         requestCount++;
                         requestIndex = instructionIndex;
                     }
+                    if ("mrriegel/storagenetwork/gui/ContainerNetworkBase".equals(call.owner)
+                        && "getCraftMatrix".equals(call.name)
+                        && "()Lnet/minecraft/inventory/InventoryCrafting;".equals(call.desc)) {
+                        matrixAccessor = true;
+                    }
                     if (VIRTUAL_HOOK_OWNER.equals(call.owner)
-                        && "resolveVirtualRequest".equals(call.name)) {
+                        && "resolveCraftingRestock".equals(call.name)) {
                         resolverCount++;
                         resolverIndex = instructionIndex;
-                        org.junit.Assert.assertTrue("Craft restock must use guarded EMC withdrawal",
-                            call.desc.endsWith("IZZ)Lnet/minecraft/item/ItemStack;")
+                        org.junit.Assert.assertTrue("Craft restock must use guarded transactional matrix placement",
+                            call.desc.endsWith("IIZZ)Lnet/minecraft/item/ItemStack;")
                                 && call.desc.contains("Lnet/minecraft/entity/player/EntityPlayerMP;")
-                                && call.desc.contains("Lmrriegel/storagenetwork/block/master/TileMaster;"));
+                                && call.desc.contains("Lmrriegel/storagenetwork/block/master/TileMaster;")
+                                && call.desc.contains("Lnet/minecraft/inventory/InventoryCrafting;"));
                     }
                 }
                 instructionIndex++;
@@ -268,8 +275,10 @@ public class InsertMessageTransformerTest {
         assertEquals(1, requestCount);
         assertEquals(1, resolverCount);
         org.junit.Assert.assertTrue("Pinned SSN crafting result inner class must be found", foundOnTake);
-        org.junit.Assert.assertTrue("Virtual refill must run after physical network extraction",
+        org.junit.Assert.assertTrue("Transactional restock must run after physical network extraction",
             requestIndex >= 0 && requestIndex < resolverIndex);
+        org.junit.Assert.assertTrue("Transactional restock must use the active container's crafting matrix",
+            matrixAccessor);
         assertSame("Craft restock transform must be idempotent", transformed,
             transformer.transform(CRAFTING_RESTOCK_TARGET.replace('/', '.'),
                 CRAFTING_RESTOCK_TARGET.replace('/', '.'), transformed));

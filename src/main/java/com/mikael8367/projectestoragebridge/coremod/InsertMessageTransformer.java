@@ -529,12 +529,14 @@ public final class InsertMessageTransformer implements IClassTransformer {
             final String requestDescriptor =
                 "(Lmrriegel/storagenetwork/api/data/IItemStackMatcher;IZ)"
                     + "Lnet/minecraft/item/ItemStack;";
-            final String resolverDescriptor =
+            final String restockDescriptor =
                 "(Lnet/minecraft/item/ItemStack;"
                     + "Lnet/minecraft/entity/player/EntityPlayerMP;"
                     + TILE_MASTER_DESC
-                    + "Lnet/minecraft/item/ItemStack;IZZ)"
+                    + "Lnet/minecraft/item/ItemStack;"
+                    + "Lnet/minecraft/inventory/InventoryCrafting;IIZZ)"
                     + "Lnet/minecraft/item/ItemStack;";
+            final String outerContainer = SHIFT_CLICK_TARGET.replace('.', '/');
 
             MethodNode target = null;
             MethodInsnNode physicalRequest = null;
@@ -561,7 +563,7 @@ public final class InsertMessageTransformer implements IClassTransformer {
                         methodRequest = call;
                     }
                     if (VIRTUAL_HOOK_OWNER.equals(call.owner)
-                        && "resolveVirtualRequest".equals(call.name)) {
+                        && "resolveCraftingRestock".equals(call.name)) {
                         methodHooks++;
                     }
                 }
@@ -651,9 +653,26 @@ public final class InsertMessageTransformer implements IClassTransformer {
                 return basicClass;
             }
 
+            FieldNode outerField = null;
+            int outerFieldMatches = 0;
+            for (Object fieldObject : node.fields) {
+                FieldNode field = (FieldNode) fieldObject;
+                if (("L" + outerContainer + ";").equals(field.desc)
+                    && (field.access & Opcodes.ACC_STATIC) == 0
+                    && (field.access & Opcodes.ACC_SYNTHETIC) != 0) {
+                    outerField = field;
+                    outerFieldMatches++;
+                }
+            }
+            if (outerFieldMatches != 1 || outerField == null) {
+                log("SSN SlotCraftingNetwork synthetic outer-container field was missing or ambiguous; class left untouched.");
+                return basicClass;
+            }
+
             InsnList resolve = new InsnList();
-            // TileMaster.request leaves the physical result on the operand stack;
-            // that result is the first argument to resolveVirtualRequest.
+            // TileMaster.request leaves the physical result on the operand stack.
+            // The helper places it (or the EMC-backed replacement) itself and
+            // returns EMPTY so SSN's original conditional setter cannot place twice.
             resolve.add(new VarInsnNode(Opcodes.ALOAD, 1));
             resolve.add(new org.objectweb.asm.tree.TypeInsnNode(
                 Opcodes.CHECKCAST, "net/minecraft/entity/player/EntityPlayerMP"));
@@ -666,14 +685,20 @@ public final class InsertMessageTransformer implements IClassTransformer {
                 "java/util/List", "get", "(I)Ljava/lang/Object;", true));
             resolve.add(new org.objectweb.asm.tree.TypeInsnNode(
                 Opcodes.CHECKCAST, "net/minecraft/item/ItemStack"));
+            resolve.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            resolve.add(new FieldInsnNode(Opcodes.GETFIELD, node.name,
+                outerField.name, outerField.desc));
+            resolve.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, outerContainer,
+                "getCraftMatrix", "()Lnet/minecraft/inventory/InventoryCrafting;", false));
+            resolve.add(new VarInsnNode(Opcodes.ILOAD, matrixIndexLocal));
             resolve.add(new org.objectweb.asm.tree.InsnNode(Opcodes.ICONST_0));
             resolve.add(new org.objectweb.asm.tree.InsnNode(Opcodes.ICONST_1));
             resolve.add(new org.objectweb.asm.tree.InsnNode(Opcodes.ICONST_0));
             resolve.add(new MethodInsnNode(Opcodes.INVOKESTATIC, VIRTUAL_HOOK_OWNER,
-                "resolveVirtualRequest", resolverDescriptor, false));
+                "resolveCraftingRestock", restockDescriptor, false));
             target.instructions.insert(physicalRequest, resolve);
 
-            log("SSN crafting result auto-restock ProjectE virtual fallback installed.");
+            log("SSN crafting result restock transaction hook installed.");
             return writeClass(node);
         } catch (Throwable error) {
             log("Could not transform SSN crafting result auto-restock: " + error);

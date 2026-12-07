@@ -21,14 +21,15 @@ public final class VirtualEmcDebitProviderExceptionTest {
     }
 
     @Test
-    public void partialProviderDebitAfterThrowRejectsDeliveryWithoutGuessingRefund() {
+    public void partialTrustedProviderDebitAfterThrowIsRestoredExactly() {
         ProviderSource provider = new ProviderSource(20L);
         provider.throwAfterMutation = true;
         provider.maxDebit = 3L;
         VirtualEmcDebit.Result result = debit(provider, 7L);
         assertFalse(result.getReason(), result.isDebited());
-        assertEquals("partial debit remains visible for reconciliation", 17L, provider.balance);
-        assertEquals("provider setEmc is never called to guess a refund", 0, provider.restoreCalls);
+        assertEquals("audited default provider must be restored to its exact baseline", 20L, provider.balance);
+        assertEquals("same-source guarded restoration must run once", 1, provider.restoreCalls);
+        assertTrue("the exact provider restoration must be verified", result.isRollbackVerified());
     }
 
     @Test
@@ -164,6 +165,30 @@ public final class VirtualEmcDebitProviderExceptionTest {
             VirtualKnowledgeNetworkHooks.isTrustedProjectEDefaultProviderClass(null));
     }
 
+    @Test
+    public void verifiedCommittedProviderDebitCanBeRolledBackBeforeDelivery() {
+        ProviderSource provider = new ProviderSource(20L);
+        VirtualEmcDebit.Result result = debit(provider, 7L);
+        assertTrue(result.isDebited());
+        assertEquals(13L, provider.balance);
+        assertTrue("exact committed default-provider debit should compensate on delivery failure",
+            result.rollbackCommittedIfUnchanged());
+        assertEquals(20L, provider.balance);
+        assertEquals(1, provider.restoreCalls);
+        assertFalse("committed debit cannot be refunded twice", result.rollbackCommittedIfUnchanged());
+    }
+
+    @Test
+    public void committedProviderRollbackDoesNotOverwriteConcurrentEmcChange() {
+        ProviderSource provider = new ProviderSource(20L);
+        VirtualEmcDebit.Result result = debit(provider, 7L);
+        assertTrue(result.isDebited());
+        provider.balance = 14L; // another system changed EMC after the committed debit
+        assertFalse(result.rollbackCommittedIfUnchanged());
+        assertEquals("concurrent EMC is never overwritten", 14L, provider.balance);
+        assertEquals("restore callback is not invoked after a stale preflight", 0, provider.restoreCalls);
+    }
+
     private static VirtualEmcDebit.Result debit(ProviderSource source, long cost) {
         List<VirtualEmcDebit.Step> steps = Collections.singletonList(new VirtualEmcDebit.Step(source, cost));
         return VirtualEmcDebit.execute(steps, cost);
@@ -191,10 +216,15 @@ public final class VirtualEmcDebitProviderExceptionTest {
             if (throwAfterMutation) throw new IllegalStateException("simulated post-setEmc exception");
             return Math.min(requested, maxDebit);
         }
+        @Override public boolean canRestore() { return trustedForCommit; }
+        @Override public boolean canRecoverAfterThrow() { return trustedForCommit; }
         @Override public boolean canCommitAfterThrow() { return trustedForCommit; }
         @Override public boolean restore(long amount, long expectedAfter, long expectedBefore) {
             restoreCalls++;
-            return false;
+            if (!trustedForCommit || amount <= 0L || balance != expectedAfter
+                || expectedBefore - expectedAfter != amount) return false;
+            balance = expectedBefore;
+            return true;
         }
     }
 
