@@ -315,7 +315,11 @@ public final class VirtualKnowledgeNetworkHooks {
             // virtual units with an exactly stackable physical variant; do not mix
             // different NBT variants just because ProjectE's knowledge ignores NBT.
             if (!physicalResult.isEmpty()
-                && !ItemHandlerHelper.canItemStacksStack(physicalResult, template)) {
+                && (!isSafeVirtualTemplate(physicalResult)
+                    || !ItemHandlerHelper.canItemStacksStack(physicalResult, template))) {
+                // Forge capability payloads are not part of ordinary item/NBT
+                // stackability checks. Never top up a physical capability-bearing
+                // stack with virtual copies of its base item.
                 return physicalResult;
             }
 
