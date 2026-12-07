@@ -33,7 +33,9 @@ public final class VirtualEmcDebitIsolatedTest {
         invalidPlanDoesNotMutateAnything();
         committedDebitCanBeRolledBackExactlyOnce();
         committedRollbackRefusesConcurrentSourceChangesBeforeAnyRestore();
-        System.out.println("VirtualEmcDebitIsolatedTest: 15 cases passed");
+        partialCommittedRollbackReestablishesTheOriginalDebit();
+        failedReDebitMarksTheTransactionUnsafeForItemDelivery();
+        System.out.println("VirtualEmcDebitIsolatedTest: 17 cases passed");
     }
 
     private static void shortStarExtractionRestoresTheSameStarAndNeverTouchesProvider() {
@@ -215,6 +217,34 @@ public final class VirtualEmcDebitIsolatedTest {
             "no restore callback may run when any planned source changed");
     }
 
+    private static void partialCommittedRollbackReestablishesTheOriginalDebit() {
+        FakeSource star = new FakeSource("star", 10L);
+        FakeSource provider = new FakeSource("provider", 4L);
+        VirtualEmcDebit.Result result = debit(10L, step(star, 6L), step(provider, 4L));
+        check(result.isDebited(), "initial multi-source debit should commit");
+        star.failRestore = true; // provider is restored first, then the star restore fails
+        check(!result.rollbackCommittedIfUnchanged(), "one failed restore must report compensation failure");
+        check(result.wasRollbackAttempted(), "the failed compensation attempt must be recorded");
+        check(result.isDebitPreservedAfterFailedRollback(),
+            "the previously restored provider balance must be re-debited to its committed state");
+        check(star.balance == 4L && provider.balance == 0L,
+            "no partial EMC refund may remain after a failed compensation");
+        check(!result.rollbackCommittedIfUnchanged(), "failed compensation cannot be retried or refunded twice");
+    }
+
+    private static void failedReDebitMarksTheTransactionUnsafeForItemDelivery() {
+        FakeSource star = new FakeSource("star", 10L);
+        FakeSource provider = new FakeSource("provider", 4L);
+        VirtualEmcDebit.Result result = debit(10L, step(star, 6L), step(provider, 4L));
+        check(result.isDebited(), "initial multi-source debit should commit");
+        star.failRestore = true;
+        provider.failExtract = true;
+        check(!result.rollbackCommittedIfUnchanged(), "failed restore must not claim full rollback");
+        check(!result.isDebitPreservedAfterFailedRollback(),
+            "a failed re-debit must mark the source state unsafe for item delivery");
+        check(provider.balance == 4L, "the failed re-debit remains visible for reconciliation");
+    }
+
     private static VirtualEmcDebit.Result debit(long total, VirtualEmcDebit.Step... steps) {
         List<VirtualEmcDebit.Step> plan = new ArrayList<>(Arrays.asList(steps));
         return VirtualEmcDebit.execute(plan, total);
@@ -238,6 +268,7 @@ public final class VirtualEmcDebitIsolatedTest {
         int extractCalls;
         int restoreCalls;
         boolean failRestore;
+        boolean failExtract;
         boolean throwAfterExtract;
         Runnable afterExtract;
 
@@ -252,6 +283,7 @@ public final class VirtualEmcDebitIsolatedTest {
 
         @Override
         public long extract(long requested, long expectedBefore) {
+            if (failExtract) throw new IllegalStateException("simulated extraction failure");
             if (balance != expectedBefore || requested > balance) throw new IllegalStateException("stale source");
             extractCalls++;
             calls.add("extract:" + requested);
