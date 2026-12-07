@@ -590,58 +590,59 @@ public class NetworkTransmutationEvents {
             // capability has been restored or the player entity is replaced.
             return;
         }
-        boolean cleanupComplete = provider != null;
-
-        if (provider != null) {
-            for (ItemStack stack : stacks) {
-                if (stack == null || stack.isEmpty()) {
-                    continue;
-                }
-
-                try {
-                    if (!provider.hasKnowledge(stack)) {
-                        continue;
-                    }
-
-                    // ProjectE full-knowledge mode makes hasKnowledge true for every item
-                    // and refuses ordinary removals. Keep the ledger for a later retry.
-                    if (provider.hasFullKnowledge()) {
-                        cleanupComplete = false;
-                        continue;
-                    }
-
-                    provider.removeKnowledge(stack);
-                    if (provider.hasKnowledge(stack)) {
-                        cleanupComplete = false;
-                        ProjectEStorageBridge.LOGGER.error(
-                            "Não foi possível remover conhecimento temporário {} do jogador {}.",
-                            stack, player.getUniqueID()
-                        );
-                    }
-                } catch (RuntimeException exception) {
-                    cleanupComplete = false;
-                    ProjectEStorageBridge.LOGGER.error(
-                        "Falha ao verificar ou remover conhecimento temporário {} do jogador {}.",
-                        stack, player.getUniqueID(), exception
-                    );
-                }
-            }
-
-            if (sync && player instanceof EntityPlayerMP) {
-                try {
-                    provider.sync((EntityPlayerMP) player);
-                } catch (RuntimeException exception) {
-                    ProjectEStorageBridge.LOGGER.error(
-                        "Falha ao sincronizar a limpeza de conhecimento temporário para {}.",
-                        player.getUniqueID(), exception
-                    );
-                }
-            }
+        if (provider == null) {
+            return; // Keep the recovery ledger until the capability is available.
         }
 
-        // Never discard the recovery ledger while any owned entry may still remain.
-        if (cleanupComplete) {
+        // Persist each successful removal separately. Otherwise one failed removal
+        // leaves already-cleaned entries in the journal, and a later retry can erase
+        // knowledge that the player acquired permanently in the meantime.
+        TemporaryKnowledgeCleanup.process(stacks, stack -> {
+            if (stack == null || stack.isEmpty()) {
+                return true;
+            }
+            try {
+                if (!provider.hasKnowledge(stack)) {
+                    return true;
+                }
+                if (provider.hasFullKnowledge()) {
+                    return false;
+                }
+                provider.removeKnowledge(stack);
+                if (!provider.hasKnowledge(stack)) {
+                    return true;
+                }
+                ProjectEStorageBridge.LOGGER.error(
+                    "Não foi possível remover conhecimento temporário {} do jogador {}.",
+                    stack, player.getUniqueID()
+                );
+            } catch (RuntimeException exception) {
+                ProjectEStorageBridge.LOGGER.error(
+                    "Falha ao verificar ou remover conhecimento temporário {} do jogador {}.",
+                    stack, player.getUniqueID(), exception
+                );
+            }
+            return false;
+        }, remaining -> {
+            if (remaining.isEmpty()) {
+                clearPersistedTemporaryKnowledge(player);
+            } else {
+                savePersistedTemporaryKnowledge(player, remaining);
+            }
+        });
+
+        if (stacks.isEmpty()) {
             clearPersistedTemporaryKnowledge(player);
+        }
+        if (sync && player instanceof EntityPlayerMP) {
+            try {
+                provider.sync((EntityPlayerMP) player);
+            } catch (RuntimeException exception) {
+                ProjectEStorageBridge.LOGGER.error(
+                    "Falha ao sincronizar a limpeza de conhecimento temporário para {}.",
+                    player.getUniqueID(), exception
+                );
+            }
         }
     }
 
