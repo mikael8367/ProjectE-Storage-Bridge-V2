@@ -27,6 +27,8 @@ public final class InsertMessageTransformer implements IClassTransformer {
 
     private static final String CURSOR_TARGET =
         "mrriegel.storagenetwork.network.InsertMessage$1";
+    private static final String STACK_REFRESH_MESSAGE =
+        "mrriegel/storagenetwork/network/StackRefreshClientMessage";
     private static final String SHIFT_CLICK_TARGET =
         "mrriegel.storagenetwork.gui.ContainerNetworkBase";
     private static final String REQUEST_TARGET =
@@ -65,7 +67,8 @@ public final class InsertMessageTransformer implements IClassTransformer {
         // Intercept only player-driven cursor and shift-click deposits. Automated
         // SSN imports and every other TileMaster insertion path remain untouched.
         if (matches(CURSOR_TARGET, name, transformedName)) {
-            return transformCursorInsert(basicClass);
+            byte[] cursorInsert = transformCursorInsert(basicClass);
+            return transformCursorRefresh(cursorInsert);
         }
         if (matches(SHIFT_CLICK_TARGET, name, transformedName)) {
             return transformShiftClick(basicClass);
@@ -437,6 +440,161 @@ public final class InsertMessageTransformer implements IClassTransformer {
             log("Could not transform SSN " + containerName + " periodic refresh: " + error);
             return basicClass;
         }
+    }
+
+    /**
+     * SSN's InsertMessage response refresh sends TileMaster.getStacks() directly,
+     * so the client loses the virtual-stock entries added by RequestMessage.
+     * Append the same known stacks to that response list, immediately after the
+     * physical snapshot is produced. This does not alter insertion or EMC logic.
+     */
+    private static byte[] transformCursorRefresh(byte[] basicClass) {
+        try {
+            ClassNode classNode = new ClassNode();
+            new ClassReader(basicClass).accept(classNode, ClassReader.EXPAND_FRAMES);
+
+            FieldNode playerField = null;
+            int playerFields = 0;
+            for (Object fieldObject : classNode.fields) {
+                FieldNode field = (FieldNode) fieldObject;
+                if (PLAYER_CAPTURE_FIELD.equals(field.name)) {
+                    playerFields++;
+                    playerField = field;
+                }
+            }
+            if (playerFields != 1 || playerField == null
+                || (playerField.access & Opcodes.ACC_STATIC) != 0
+                || !isSupportedPlayerDescriptor(playerField.desc)) {
+                log("SSN InsertMessage response captures were missing or ambiguous; refresh left untouched.");
+                return basicClass;
+            }
+
+            MethodNode target = null;
+            int runMethods = 0;
+            for (Object methodObject : classNode.methods) {
+                MethodNode method = (MethodNode) methodObject;
+                if ("run".equals(method.name) && "()V".equals(method.desc)) {
+                    target = method;
+                    runMethods++;
+                }
+            }
+            if (runMethods != 1 || target == null || (target.access & Opcodes.ACC_STATIC) != 0) {
+                log("SSN InsertMessage response run method was missing or ambiguous; refresh left untouched.");
+                return basicClass;
+            }
+
+            MethodInsnNode getStacksCall = null;
+            MethodInsnNode refreshConstructor = null;
+            MethodInsnNode existingHook = null;
+            int getStacksCalls = 0;
+            int refreshConstructors = 0;
+            int existingHooks = 0;
+            for (AbstractInsnNode instruction : target.instructions.toArray()) {
+                if (!(instruction instanceof MethodInsnNode)) {
+                    continue;
+                }
+                MethodInsnNode call = (MethodInsnNode) instruction;
+                if (TILE_MASTER.equals(call.owner) && "getStacks".equals(call.name)
+                    && "()Ljava/util/List;".equals(call.desc)) {
+                    getStacksCalls++;
+                    getStacksCall = call;
+                }
+                if (STACK_REFRESH_MESSAGE.equals(call.owner) && "<init>".equals(call.name)) {
+                    refreshConstructors++;
+                    refreshConstructor = call;
+                }
+                if (VIRTUAL_HOOK_OWNER.equals(call.owner)
+                    && "appendKnownStacks".equals(call.name)) {
+                    existingHooks++;
+                    existingHook = call;
+                }
+            }
+
+            if (getStacksCalls != 1 || refreshConstructors != 1
+                || getStacksCall == null || refreshConstructor == null
+                || !isBefore(getStacksCall, refreshConstructor)) {
+                log("SSN InsertMessage response bytecode was missing or ambiguous; refresh left untouched.");
+                return basicClass;
+            }
+
+            String hookDescriptor = "(Ljava/util/List;Lnet/minecraft/entity/player/EntityPlayerMP;"
+                + TILE_MASTER_DESC + ")Ljava/util/List;";
+            if (existingHooks == 1) {
+                if (hookDescriptor.equals(existingHook.desc)
+                    && isBetween(existingHook, getStacksCall, refreshConstructor)) {
+                    return basicClass;
+                }
+                log("SSN InsertMessage response already has an ambiguous virtual-stock hook; left untouched.");
+                return basicClass;
+            }
+            if (existingHooks != 0) {
+                log("SSN InsertMessage response has ambiguous virtual-stock hooks; left untouched.");
+                return basicClass;
+            }
+
+            AbstractInsnNode receiver = previousOpcode(getStacksCall);
+            if (!(receiver instanceof VarInsnNode) || receiver.getOpcode() != Opcodes.ALOAD) {
+                log("SSN InsertMessage getStacks receiver was not a local variable; left untouched.");
+                return basicClass;
+            }
+            int masterSlot = ((VarInsnNode) receiver).var;
+            int matchingLocals = 0;
+            if (target.localVariables != null) {
+                for (Object object : target.localVariables) {
+                    LocalVariableNode local = (LocalVariableNode) object;
+                    if (local.index == masterSlot && TILE_MASTER_DESC.equals(local.desc)
+                        && isBefore(local.start, getStacksCall) && isBefore(getStacksCall, local.end)) {
+                        matchingLocals++;
+                    }
+                }
+            }
+            if (masterSlot == 0 || matchingLocals != 1) {
+                log("SSN InsertMessage master local was missing or ambiguous; refresh left untouched.");
+                return basicClass;
+            }
+
+            InsnList hook = new InsnList();
+            hook.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            hook.add(new FieldInsnNode(Opcodes.GETFIELD, classNode.name,
+                playerField.name, playerField.desc));
+            hook.add(new org.objectweb.asm.tree.TypeInsnNode(Opcodes.CHECKCAST,
+                "net/minecraft/entity/player/EntityPlayerMP"));
+            hook.add(new VarInsnNode(Opcodes.ALOAD, masterSlot));
+            hook.add(new MethodInsnNode(Opcodes.INVOKESTATIC, VIRTUAL_HOOK_OWNER,
+                "appendKnownStacks", hookDescriptor, false));
+            target.instructions.insert(getStacksCall, hook);
+
+            log("SSN InsertMessage response virtual-stock refresh hook installed.");
+            return writeClass(classNode);
+        } catch (Throwable error) {
+            log("Could not transform SSN InsertMessage response refresh: " + error);
+            return basicClass;
+        }
+    }
+
+    private static AbstractInsnNode previousOpcode(AbstractInsnNode instruction) {
+        AbstractInsnNode previous = instruction == null ? null : instruction.getPrevious();
+        while (previous != null && (previous.getType() == AbstractInsnNode.LABEL
+            || previous.getType() == AbstractInsnNode.LINE
+            || previous.getType() == AbstractInsnNode.FRAME)) {
+            previous = previous.getPrevious();
+        }
+        return previous;
+    }
+
+    private static boolean isBefore(AbstractInsnNode first, AbstractInsnNode second) {
+        for (AbstractInsnNode instruction = first; instruction != null;
+             instruction = instruction.getNext()) {
+            if (instruction == second) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isBetween(AbstractInsnNode middle, AbstractInsnNode first,
+                                     AbstractInsnNode last) {
+        return isBefore(first, middle) && isBefore(middle, last);
     }
 
     private static byte[] transformCursorInsert(byte[] basicClass) {
