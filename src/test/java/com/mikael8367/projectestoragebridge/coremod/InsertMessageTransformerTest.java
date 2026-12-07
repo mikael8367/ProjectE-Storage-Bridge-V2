@@ -30,6 +30,8 @@ public class InsertMessageTransformerTest {
         "mrriegel/storagenetwork/block/master/TileMaster";
     private static final String TILE_MASTER =
         "mrriegel/storagenetwork/block/master/TileMaster";
+    private static final String STACK_REFRESH_MESSAGE =
+        "mrriegel/storagenetwork/network/StackRefreshClientMessage";
     private static final String PLAYER_DESC =
         "Lnet/minecraft/entity/player/EntityPlayerMP;";
     private static final String ENTITY_PLAYER_DESC =
@@ -99,6 +101,51 @@ public class InsertMessageTransformerTest {
             resolveIndex < finalEmptyCheckIndex);
         org.junit.Assert.assertTrue("resolver must run before the network refresh list is built",
             finalEmptyCheckIndex < refreshListIndex);
+    }
+
+    @Test
+    public void transformsPinnedInsertMessageResponseRefreshAndIsIdempotent() throws Exception {
+        byte[] original = readDependencyClass(CURSOR_TARGET + ".class");
+        InsertMessageTransformer transformer = new InsertMessageTransformer();
+        byte[] transformed = transformer.transform(
+            CURSOR_TARGET.replace('/', '.'), CURSOR_TARGET.replace('/', '.'), original);
+
+        assertNotSame("Pinned SSN response bytecode must receive the virtual-list refresh hook",
+            original, transformed);
+        assertHookCount(transformed, 2, "run");
+        assertCursorRefreshHook(transformed);
+        assertSame("Cursor response refresh transformation must be idempotent", transformed,
+            transformer.transform(CURSOR_TARGET.replace('/', '.'),
+                CURSOR_TARGET.replace('/', '.'), transformed));
+    }
+
+    @Test
+    public void transformsUnambiguousRefreshWithoutChangingInsertLogic() {
+        byte[] original = createRefreshOnlyClass(0, 1);
+        InsertMessageTransformer transformer = new InsertMessageTransformer();
+        byte[] transformed = transformer.transform(
+            CURSOR_TARGET.replace('/', '.'), CURSOR_TARGET.replace('/', '.'), original);
+        assertNotSame("Valid refresh must be transformed", original, transformed);
+        assertCursorRefreshHook(transformed);
+        assertSame("Refresh transformation must be idempotent", transformed,
+            transformer.transform(CURSOR_TARGET.replace('/', '.'),
+                CURSOR_TARGET.replace('/', '.'), transformed));
+    }
+
+    @Test
+    public void failsClosedWhenInsertMessageRefreshCallsAreAmbiguous() {
+        byte[] original = createRefreshOnlyClass(1, 1);
+        byte[] transformed = new InsertMessageTransformer().transform(
+            CURSOR_TARGET.replace('/', '.'), CURSOR_TARGET.replace('/', '.'), original);
+        assertSame("Multiple getStacks refresh sites must not be guessed", original, transformed);
+    }
+
+    @Test
+    public void failsClosedWhenInsertMessageHasMultipleResponseRefreshes() {
+        byte[] original = createRefreshOnlyClass(0, 2);
+        byte[] transformed = new InsertMessageTransformer().transform(
+            CURSOR_TARGET.replace('/', '.'), CURSOR_TARGET.replace('/', '.'), original);
+        assertSame("Multiple refresh messages must not be guessed", original, transformed);
     }
 
     @Test
@@ -353,6 +400,94 @@ public class InsertMessageTransformerTest {
             }
             return output.toByteArray();
         }
+    }
+
+    private static void assertCursorRefreshHook(byte[] bytes) {
+        ClassNode node = new ClassNode();
+        new ClassReader(bytes).accept(node, 0);
+
+        int getStacks = 0;
+        int appendKnownStacks = 0;
+        int refreshConstructor = 0;
+        int getStacksIndex = -1;
+        int hookIndex = -1;
+        int constructorIndex = -1;
+        int index = 0;
+        for (Object methodObject : node.methods) {
+            MethodNode method = (MethodNode) methodObject;
+            if (!"run".equals(method.name) || !"()V".equals(method.desc)) continue;
+            for (AbstractInsnNode instruction : method.instructions.toArray()) {
+                if (instruction instanceof MethodInsnNode) {
+                    MethodInsnNode call = (MethodInsnNode) instruction;
+                    if (TILE_MASTER.equals(call.owner) && "getStacks".equals(call.name)
+                        && "()Ljava/util/List;".equals(call.desc)) {
+                        getStacks++;
+                        getStacksIndex = index;
+                    }
+                    if (VIRTUAL_HOOK_OWNER.equals(call.owner)
+                        && "appendKnownStacks".equals(call.name)) {
+                        appendKnownStacks++;
+                        hookIndex = index;
+                        assertEquals("Virtual stack hook must use the scoped server-player/master overload",
+                            "(Ljava/util/List;Lnet/minecraft/entity/player/EntityPlayerMP;L"
+                                + TILE_MASTER + ";)Ljava/util/List;", call.desc);
+                    }
+                    if (STACK_REFRESH_MESSAGE.equals(call.owner) && "<init>".equals(call.name)) {
+                        refreshConstructor++;
+                        constructorIndex = index;
+                    }
+                }
+                index++;
+            }
+        }
+        assertEquals("Expected exactly one physical response snapshot", 1, getStacks);
+        assertEquals("Expected exactly one virtual-list append", 1, appendKnownStacks);
+        assertEquals("Expected exactly one SSN refresh message", 1, refreshConstructor);
+        org.junit.Assert.assertTrue("Virtual list must be appended after physical getStacks",
+            getStacksIndex < hookIndex);
+        org.junit.Assert.assertTrue("Virtual list must be appended before refresh message construction",
+            hookIndex < constructorIndex);
+    }
+
+    private static byte[] createRefreshOnlyClass(int extraGetStacksCalls, int refreshMessages) {
+        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC, CURSOR_TARGET, null,
+            "java/lang/Object", null);
+        writer.visitField(Opcodes.ACC_PRIVATE | Opcodes.ACC_FINAL | Opcodes.ACC_SYNTHETIC,
+            "val$player", PLAYER_DESC, null, null).visitEnd();
+        org.objectweb.asm.MethodVisitor method = writer.visitMethod(
+            Opcodes.ACC_PUBLIC, "run", "()V", null, null);
+        method.visitCode();
+        org.objectweb.asm.Label start = new org.objectweb.asm.Label();
+        org.objectweb.asm.Label end = new org.objectweb.asm.Label();
+        method.visitInsn(Opcodes.ACONST_NULL);
+        method.visitVarInsn(Opcodes.ASTORE, 1);
+        method.visitLabel(start);
+        for (int i = 0; i < extraGetStacksCalls; i++) {
+            method.visitVarInsn(Opcodes.ALOAD, 1);
+            method.visitMethodInsn(Opcodes.INVOKEVIRTUAL, TILE_MASTER, "getStacks",
+                "()Ljava/util/List;", false);
+            method.visitInsn(Opcodes.POP);
+        }
+        for (int i = 0; i < refreshMessages; i++) {
+            method.visitVarInsn(Opcodes.ALOAD, 1);
+            method.visitMethodInsn(Opcodes.INVOKEVIRTUAL, TILE_MASTER, "getStacks",
+                "()Ljava/util/List;", false);
+            method.visitVarInsn(Opcodes.ASTORE, 2);
+            method.visitTypeInsn(Opcodes.NEW, STACK_REFRESH_MESSAGE);
+            method.visitInsn(Opcodes.DUP);
+            method.visitVarInsn(Opcodes.ALOAD, 2);
+            method.visitMethodInsn(Opcodes.INVOKESPECIAL, STACK_REFRESH_MESSAGE, "<init>",
+                "(Ljava/util/List;)V", false);
+            method.visitInsn(Opcodes.POP);
+        }
+        method.visitLabel(end);
+        method.visitInsn(Opcodes.RETURN);
+        method.visitLocalVariable("tileMaster", "L" + TILE_MASTER + ";", null, start, end, 1);
+        method.visitMaxs(0, 3);
+        method.visitEnd();
+        writer.visitEnd();
+        return writer.toByteArray();
     }
 
     private static void assertHookCount(byte[] bytes, int expected, String methodName) {
