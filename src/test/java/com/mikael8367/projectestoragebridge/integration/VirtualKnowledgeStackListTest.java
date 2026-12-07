@@ -110,6 +110,24 @@ public class VirtualKnowledgeStackListTest {
     }
 
     @Test
+    public void builderDoesNotMergeVirtualStockIntoUnsafeTaggedPhysicalStack() {
+        ItemStack physical = new ItemStack(Items.DIAMOND, 4);
+        NBTTagCompound tag = new NBTTagCompound();
+        tag.setString("variant", "physical-payload");
+        physical.setTagCompound(tag);
+
+        ItemStack virtual = physical.copy();
+        VirtualKnowledgeStackList.Builder builder =
+            VirtualKnowledgeStackList.builder(Collections.singletonList(physical));
+        builder.append(virtual, 60);
+
+        List<ItemStack> result = builder.getStacks();
+        assertEquals("unsafe physical payload must remain separate from virtual items", 2, result.size());
+        assertEquals(4, result.get(0).getCount());
+        assertEquals(60, result.get(1).getCount());
+    }
+
+    @Test
     public void builderKeepsDifferentNbtVariantsSeparate() {
         ItemStack first = new ItemStack(Items.DIAMOND, 3);
         NBTTagCompound firstTag = new NBTTagCompound();
