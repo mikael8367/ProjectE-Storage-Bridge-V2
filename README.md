@@ -61,6 +61,8 @@ O estoque virtual não é guardado em baús nem ocupa slots físicos da SSN. Ele
 - Clique do meio (ou Ctrl) solicita uma unidade.
 - Clique direito solicita uma quantidade baseada na metade do estoque combinado disponível, limitada à metade do tamanho máximo da pilha (com mínimo de uma unidade).
 - Depois da retirada, a lista é atualizada com o saldo restante.
+- Depois que você pega o resultado na bancada, cada espaço vazio da receita tenta ser reposto automaticamente: primeiro com estoque físico da SSN; se faltar, com estoque virtual conhecido do ProjectE, debitando EMC apenas pela unidade virtual entregue. A bancada recalcula o resultado para continuar o craft sem apertar novamente o botão do JEI.
+- Ao agachar e clicar em um item do terminal, o pedido tenta trazer uma pilha cheia (até o máximo daquele item, normalmente 64). Se a rede e o EMC não tiverem tudo, só é entregue a quantidade realmente disponível. O clique do meio continua sendo de uma unidade.
 - Se a rede não tiver cabo verde, o terminal mantém o comportamento normal da SSN.
 
 **Importante:** a quantidade exibida é uma consulta, não uma reserva. Outro uso de EMC pode alterar o saldo antes da retirada; por isso o servidor valida novamente na hora de entregar o item.

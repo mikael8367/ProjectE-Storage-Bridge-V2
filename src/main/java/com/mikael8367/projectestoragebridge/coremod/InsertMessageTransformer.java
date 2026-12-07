@@ -35,6 +35,8 @@ public final class InsertMessageTransformer implements IClassTransformer {
         "mrriegel.storagenetwork.network.RequestMessage";
     private static final String JEI_RECIPE_TARGET =
         "mrriegel.storagenetwork.network.RecipeMessage$1";
+    private static final String CRAFTING_RESTOCK_TARGET =
+        "mrriegel.storagenetwork.gui.ContainerNetworkBase$SlotCraftingNetwork";
     private static final String TILE_MASTER_TARGET =
         "mrriegel.storagenetwork.block.master.TileMaster";
 
@@ -81,6 +83,10 @@ public final class InsertMessageTransformer implements IClassTransformer {
         }
         if (matches(JEI_RECIPE_TARGET, name, transformedName)) {
             return transformJeiRecipeMessage(basicClass);
+        }
+
+        if (matches(CRAFTING_RESTOCK_TARGET, name, transformedName)) {
+            return transformCraftingRestock(basicClass);
         }
         if (matches(TILE_MASTER_TARGET, name, transformedName)) {
             return transformTileMasterStackMerge(basicClass);
@@ -182,7 +188,7 @@ public final class InsertMessageTransformer implements IClassTransformer {
             ClassNode node = new ClassNode();
             new ClassReader(basicClass).accept(node, ClassReader.EXPAND_FRAMES);
             MethodNode target = null;
-            int player = -1, master = -1, message = -1, stack = -1;
+            int player = -1, master = -1, message = -1, stack = -1, sizeRequested = -1;
             int getStacks = 0, requests = 0, appendHooks = 0, resolveHooks = 0;
 
             for (Object obj : node.methods) {
@@ -213,6 +219,7 @@ public final class InsertMessageTransformer implements IClassTransformer {
                             && "tileMaster".equals(local.name)) master = local.index;
                         if ("Lmrriegel/storagenetwork/network/RequestMessage;".equals(local.desc)) message = local.index;
                         if ("Lnet/minecraft/item/ItemStack;".equals(local.desc) && "stack".equals(local.name)) stack = local.index;
+                        if ("I".equals(local.desc) && "sizeRequested".equals(local.name)) sizeRequested = local.index;
                     }
                 }
             }
@@ -223,11 +230,44 @@ public final class InsertMessageTransformer implements IClassTransformer {
             }
             if (appendHooks == 1 && resolveHooks == 1) return basicClass;
             if (appendHooks != 0 || resolveHooks != 0 || getStacks != 1 || requests != 2
-                || player < 0 || master < 0 || message < 0 || stack < 0) {
+                || player < 0 || master < 0 || message < 0 || stack < 0 || sizeRequested < 0) {
                 log("SSN RequestMessage bytecode mismatch (getStacks=" + getStacks + ", request="
                     + requests + ", player=" + player + ", master=" + master + ", message=" + message + ", stack=" + stack + ").");
                 return basicClass;
             }
+
+            // Sneak-click requests one full stack. A straight-line helper avoids adding
+            // new branch targets/StackMapTable frames to the third-party network handler.
+            MethodInsnNode firstPhysicalRequest = null;
+            for (AbstractInsnNode requestInstruction = target.instructions.getFirst();
+                 requestInstruction != null; requestInstruction = requestInstruction.getNext()) {
+                if (requestInstruction instanceof MethodInsnNode) {
+                    MethodInsnNode call = (MethodInsnNode) requestInstruction;
+                    if (TILE_MASTER.equals(call.owner) && "request".equals(call.name)
+                        && call.desc.endsWith(")Lnet/minecraft/item/ItemStack;")) {
+                        firstPhysicalRequest = call;
+                        break;
+                    }
+                }
+            }
+            if (firstPhysicalRequest == null) {
+                log("Could not locate SSN physical request for sneak stack sizing; request integration skipped.");
+                return basicClass;
+            }
+            InsnList sneakStackSize = new InsnList();
+            sneakStackSize.add(new VarInsnNode(Opcodes.ILOAD, sizeRequested));
+            sneakStackSize.add(new VarInsnNode(Opcodes.ALOAD, message));
+            sneakStackSize.add(new FieldInsnNode(Opcodes.GETFIELD, node.name,
+                "stack", "Lnet/minecraft/item/ItemStack;"));
+            sneakStackSize.add(new VarInsnNode(Opcodes.ALOAD, message));
+            sneakStackSize.add(new FieldInsnNode(Opcodes.GETFIELD, node.name, "shift", "Z"));
+            sneakStackSize.add(new VarInsnNode(Opcodes.ALOAD, message));
+            sneakStackSize.add(new FieldInsnNode(Opcodes.GETFIELD, node.name, "ctrl", "Z"));
+            sneakStackSize.add(new MethodInsnNode(Opcodes.INVOKESTATIC, VIRTUAL_HOOK_OWNER,
+                "normalizeTerminalRequestSize",
+                "(ILnet/minecraft/item/ItemStack;ZZ)I", false));
+            sneakStackSize.add(new VarInsnNode(Opcodes.ISTORE, sizeRequested));
+            target.instructions.insertBefore(firstPhysicalRequest, sneakStackSize);
 
             int appended = 0;
             AbstractInsnNode insn = target.instructions.getFirst();
@@ -468,6 +508,169 @@ public final class InsertMessageTransformer implements IClassTransformer {
             return writeClass(node);
         } catch (Throwable error) {
             log("Could not transform SSN JEI RecipeMessage: " + error);
+            return basicClass;
+        }
+    }
+
+    /**
+     * SSN's crafting-result slot refills each empty matrix cell from TileMaster
+     * after vanilla consumes the recipe. The native refill sees physical stock only.
+     * Resolve its missing result through the same guarded ProjectE withdrawal path,
+     * after the physical request and before SSN stores the ItemStack.
+     */
+    private static byte[] transformCraftingRestock(byte[] basicClass) {
+        try {
+            ClassNode node = new ClassNode();
+            new ClassReader(basicClass).accept(node, ClassReader.EXPAND_FRAMES);
+
+            final String onTakeDescriptor =
+                "(Lnet/minecraft/entity/player/EntityPlayer;Lnet/minecraft/item/ItemStack;)"
+                    + "Lnet/minecraft/item/ItemStack;";
+            final String requestDescriptor =
+                "(Lmrriegel/storagenetwork/data/ItemStackMatcher;IZ)"
+                    + "Lnet/minecraft/item/ItemStack;";
+            final String resolverDescriptor =
+                "(Lnet/minecraft/item/ItemStack;"
+                    + "Lnet/minecraft/entity/player/EntityPlayerMP;"
+                    + TILE_MASTER_DESC
+                    + "Lnet/minecraft/item/ItemStack;IZZ)"
+                    + "Lnet/minecraft/item/ItemStack;";
+
+            MethodNode target = null;
+            MethodInsnNode physicalRequest = null;
+            int requestCalls = 0;
+            int existingHooks = 0;
+            int matchingMethods = 0;
+
+            for (Object methodObject : node.methods) {
+                MethodNode method = (MethodNode) methodObject;
+                if (!onTakeDescriptor.equals(method.desc)) {
+                    continue;
+                }
+                int methodRequests = 0;
+                int methodHooks = 0;
+                MethodInsnNode methodRequest = null;
+                for (AbstractInsnNode instruction : method.instructions.toArray()) {
+                    if (!(instruction instanceof MethodInsnNode)) {
+                        continue;
+                    }
+                    MethodInsnNode call = (MethodInsnNode) instruction;
+                    if (TILE_MASTER.equals(call.owner) && "request".equals(call.name)
+                        && requestDescriptor.equals(call.desc)) {
+                        methodRequests++;
+                        methodRequest = call;
+                    }
+                    if (VIRTUAL_HOOK_OWNER.equals(call.owner)
+                        && "resolveVirtualRequest".equals(call.name)) {
+                        methodHooks++;
+                    }
+                }
+                if (methodRequests == 0 && methodHooks == 0) {
+                    continue;
+                }
+                matchingMethods++;
+                if (matchingMethods > 1) {
+                    log("SSN crafting result has ambiguous onTake request methods; restock hook skipped.");
+                    return basicClass;
+                }
+                target = method;
+                physicalRequest = methodRequest;
+                requestCalls = methodRequests;
+                existingHooks = methodHooks;
+            }
+
+            if (target == null) {
+                log("SSN SlotCraftingNetwork.onTake physical refill request was not found.");
+                return basicClass;
+            }
+            if (requestCalls == 1 && existingHooks == 1) {
+                return basicClass;
+            }
+            if (requestCalls != 1 || existingHooks != 0 || physicalRequest == null
+                || target.localVariables == null) {
+                log("SSN crafting restock bytecode mismatch (physicalRequests="
+                    + requestCalls + ", virtualHooks=" + existingHooks
+                    + "); class left untouched.");
+                return basicClass;
+            }
+
+            int recipeSnapshotLocal = -1;
+            int matrixIndexLocal = -1;
+            int recipeSnapshotMatches = 0;
+            int matrixIndexMatches = 0;
+            for (Object localObject : target.localVariables) {
+                LocalVariableNode local = (LocalVariableNode) localObject;
+                boolean inScope = isBefore(local.start, physicalRequest)
+                    && isBefore(physicalRequest, local.end);
+                if (!inScope) {
+                    continue;
+                }
+                if ("lis".equals(local.name) && "Ljava/util/List;".equals(local.desc)) {
+                    recipeSnapshotLocal = local.index;
+                    recipeSnapshotMatches++;
+                }
+                if ("i".equals(local.name) && "I".equals(local.desc)) {
+                    matrixIndexLocal = local.index;
+                    matrixIndexMatches++;
+                }
+            }
+            if (recipeSnapshotMatches != 1 || matrixIndexMatches != 1
+                || recipeSnapshotLocal < 0 || matrixIndexLocal < 0) {
+                log("SSN crafting restock recipe snapshot/index locals were missing or ambiguous; class left untouched.");
+                return basicClass;
+            }
+
+            AbstractInsnNode next = physicalRequest.getNext();
+            while (next != null && (next.getType() == AbstractInsnNode.LABEL
+                || next.getType() == AbstractInsnNode.LINE
+                || next.getType() == AbstractInsnNode.FRAME)) {
+                next = next.getNext();
+            }
+            if (!(next instanceof VarInsnNode) || next.getOpcode() != Opcodes.ASTORE) {
+                log("SSN crafting restock physical result was not stored in the expected local; class left untouched.");
+                return basicClass;
+            }
+
+            int accessors = 0;
+            for (Object methodObject : node.methods) {
+                MethodNode method = (MethodNode) methodObject;
+                if ("getTileMaster".equals(method.name)
+                    && ("()" + TILE_MASTER_DESC).equals(method.desc)
+                    && (method.access & Opcodes.ACC_STATIC) == 0) {
+                    accessors++;
+                }
+            }
+            if (accessors != 1) {
+                log("SSN SlotCraftingNetwork TileMaster accessor was missing or ambiguous; class left untouched.");
+                return basicClass;
+            }
+
+            InsnList resolve = new InsnList();
+            // TileMaster.request leaves the physical result on the operand stack;
+            // that result is the first argument to resolveVirtualRequest.
+            resolve.add(new VarInsnNode(Opcodes.ALOAD, 1));
+            resolve.add(new org.objectweb.asm.tree.TypeInsnNode(
+                Opcodes.CHECKCAST, "net/minecraft/entity/player/EntityPlayerMP"));
+            resolve.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            resolve.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, node.name,
+                "getTileMaster", "()" + TILE_MASTER_DESC, false));
+            resolve.add(new VarInsnNode(Opcodes.ALOAD, recipeSnapshotLocal));
+            resolve.add(new VarInsnNode(Opcodes.ILOAD, matrixIndexLocal));
+            resolve.add(new MethodInsnNode(Opcodes.INVOKEINTERFACE,
+                "java/util/List", "get", "(I)Ljava/lang/Object;", true));
+            resolve.add(new org.objectweb.asm.tree.TypeInsnNode(
+                Opcodes.CHECKCAST, "net/minecraft/item/ItemStack"));
+            resolve.add(new org.objectweb.asm.tree.InsnNode(Opcodes.ICONST_0));
+            resolve.add(new org.objectweb.asm.tree.InsnNode(Opcodes.ICONST_1));
+            resolve.add(new org.objectweb.asm.tree.InsnNode(Opcodes.ICONST_0));
+            resolve.add(new MethodInsnNode(Opcodes.INVOKESTATIC, VIRTUAL_HOOK_OWNER,
+                "resolveVirtualRequest", resolverDescriptor, false));
+            target.instructions.insert(physicalRequest, resolve);
+
+            log("SSN crafting result auto-restock ProjectE virtual fallback installed.");
+            return writeClass(node);
+        } catch (Throwable error) {
+            log("Could not transform SSN crafting result auto-restock: " + error);
             return basicClass;
         }
     }

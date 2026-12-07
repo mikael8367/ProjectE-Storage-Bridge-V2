@@ -31,6 +31,8 @@ public class InsertMessageTransformerTest {
         "mrriegel/storagenetwork/network/RequestMessage";
     private static final String JEI_RECIPE_TARGET =
         "mrriegel/storagenetwork/network/RecipeMessage$1";
+    private static final String CRAFTING_RESTOCK_TARGET =
+        "mrriegel/storagenetwork/gui/ContainerNetworkBase$SlotCraftingNetwork";
     private static final String TILE_MASTER_TARGET =
         "mrriegel/storagenetwork/block/master/TileMaster";
     private static final String TILE_MASTER =
@@ -99,6 +101,23 @@ public class InsertMessageTransformerTest {
         }
         assertEquals(1, append);
         assertEquals(1, resolve);
+        boolean sneakSizeHelperCalled = false;
+        for (Object methodObject : node.methods) {
+            MethodNode method = (MethodNode) methodObject;
+            for (AbstractInsnNode instruction : method.instructions.toArray()) {
+                if (instruction instanceof MethodInsnNode) {
+                    MethodInsnNode call = (MethodInsnNode) instruction;
+                    if (VIRTUAL_HOOK_OWNER.equals(call.owner)
+                        && "normalizeTerminalRequestSize".equals(call.name)
+                        && "(ILnet/minecraft/item/ItemStack;ZZ)I".equals(call.desc)) {
+                        sneakSizeHelperCalled = true;
+                    }
+                }
+            }
+            new Analyzer(new BasicVerifier()).analyze(node.name, method);
+        }
+        org.junit.Assert.assertTrue("Sneak-click must normalize the requested count to one full stack",
+            sneakSizeHelperCalled);
         org.junit.Assert.assertTrue("virtual stock hook must be scoped to the active SSN master", masterArgumentPresent);
         org.junit.Assert.assertTrue("resolver must run after both physical request attempts",
             lastPhysicalRequestIndex < resolveIndex);
@@ -196,6 +215,64 @@ public class InsertMessageTransformerTest {
         assertSame("JEI RecipeMessage transformation must be idempotent", transformed,
             transformer.transform(JEI_RECIPE_TARGET.replace('/', '.'),
                 JEI_RECIPE_TARGET.replace('/', '.'), transformed));
+    }
+
+    @Test
+    public void transformsTheActualSimpleStorageNetworkCraftingResultAutoRestock() throws Exception {
+        byte[] original = readDependencyClass(CRAFTING_RESTOCK_TARGET + ".class");
+        InsertMessageTransformer transformer = new InsertMessageTransformer();
+        byte[] transformed = transformer.transform(
+            CRAFTING_RESTOCK_TARGET.replace('/', '.'),
+            CRAFTING_RESTOCK_TARGET.replace('/', '.'),
+            original
+        );
+        assertNotSame("Craft output pickup must receive ProjectE virtual restocking",
+            original, transformed);
+
+        ClassNode node = new ClassNode();
+        new ClassReader(transformed).accept(node, 0);
+        int requestCount = 0;
+        int resolverCount = 0;
+        int requestIndex = -1;
+        int resolverIndex = -1;
+        boolean foundOnTake = false;
+        int instructionIndex = 0;
+        for (Object methodObject : node.methods) {
+            MethodNode method = (MethodNode) methodObject;
+            if (!"(Lnet/minecraft/entity/player/EntityPlayer;Lnet/minecraft/item/ItemStack;)"
+                .concat("Lnet/minecraft/item/ItemStack;").equals(method.desc)) {
+                continue;
+            }
+            foundOnTake = true;
+            for (AbstractInsnNode instruction : method.instructions.toArray()) {
+                if (instruction instanceof MethodInsnNode) {
+                    MethodInsnNode call = (MethodInsnNode) instruction;
+                    if (TILE_MASTER.equals(call.owner) && "request".equals(call.name)) {
+                        requestCount++;
+                        requestIndex = instructionIndex;
+                    }
+                    if (VIRTUAL_HOOK_OWNER.equals(call.owner)
+                        && "resolveVirtualRequest".equals(call.name)) {
+                        resolverCount++;
+                        resolverIndex = instructionIndex;
+                        org.junit.Assert.assertTrue("Craft restock must use guarded EMC withdrawal",
+                            call.desc.endsWith("IZZ)Lnet/minecraft/item/ItemStack;")
+                                && call.desc.contains("Lnet/minecraft/entity/player/EntityPlayerMP;")
+                                && call.desc.contains("Lmrriegel/storagenetwork/block/master/TileMaster;"));
+                    }
+                }
+                instructionIndex++;
+            }
+            new Analyzer(new BasicVerifier()).analyze(node.name, method);
+        }
+        assertEquals(1, requestCount);
+        assertEquals(1, resolverCount);
+        org.junit.Assert.assertTrue("Pinned SSN crafting result inner class must be found", foundOnTake);
+        org.junit.Assert.assertTrue("Virtual refill must run after physical network extraction",
+            requestIndex >= 0 && requestIndex < resolverIndex);
+        assertSame("Craft restock transform must be idempotent", transformed,
+            transformer.transform(CRAFTING_RESTOCK_TARGET.replace('/', '.'),
+                CRAFTING_RESTOCK_TARGET.replace('/', '.'), transformed));
     }
 
     @Test

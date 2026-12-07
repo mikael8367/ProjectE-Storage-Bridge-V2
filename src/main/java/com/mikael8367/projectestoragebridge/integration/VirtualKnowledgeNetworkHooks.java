@@ -245,6 +245,21 @@ public final class VirtualKnowledgeNetworkHooks {
     }
 
     /**
+     * Sneak-click in the SSN terminal asks for one full stack. The actual SSN
+     * TileMaster request still limits delivery to physical stock available, and
+     * resolveVirtualRequest may fill only the remainder backed by real EMC.
+     */
+    public static int normalizeTerminalRequestSize(int currentSize,
+                                                    ItemStack requested,
+                                                    boolean shift,
+                                                    boolean ctrl) {
+        if (shift && !ctrl && requested != null && !requested.isEmpty()) {
+            return Math.max(1, requested.getMaxStackSize());
+        }
+        return Math.max(1, currentSize);
+    }
+
+    /**
      * Resolves an empty physical SSN request from the player's ProjectE knowledge.
      * Returns EMPTY after shift-click delivery; otherwise returns the virtual stack
      * for RequestMessage to place on the cursor.
@@ -322,6 +337,8 @@ public final class VirtualKnowledgeNetworkHooks {
             int requestedCount;
             if (ctrl || mouseButton == UtilTileEntity.MOUSE_BTN_MIDDLE_CLICK) {
                 requestedCount = 1;
+            } else if (shift) {
+                requestedCount = template.getMaxStackSize();
             } else if (mouseButton == UtilTileEntity.MOUSE_BTN_LEFT) {
                 requestedCount = Math.max(1, template.getMaxStackSize());
             } else if (mouseButton == UtilTileEntity.MOUSE_BTN_RIGHT) {
