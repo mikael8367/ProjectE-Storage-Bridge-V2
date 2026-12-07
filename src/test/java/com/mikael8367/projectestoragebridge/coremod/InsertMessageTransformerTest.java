@@ -825,7 +825,7 @@ public class InsertMessageTransformerTest {
                     MethodInsnNode call = (MethodInsnNode) instruction;
                     if (VIRTUAL_HOOK_OWNER.equals(call.owner)
                         && "clearBridgeCraftingRecipe".equals(call.name)
-                        && "(Lnet/minecraft/entity/player/EntityPlayerMP;Z)Z".equals(call.desc)) {
+                        && "(Lnet/minecraft/entity/player/EntityPlayerMP;Z)V".equals(call.desc)) {
                         hooks++;
                     }
                     if ("mrriegel/storagenetwork/block/master/TileMaster".equals(call.owner)
@@ -837,7 +837,7 @@ public class InsertMessageTransformerTest {
             new Analyzer(new BasicVerifier()).analyze(node.name, method);
         }
         assertEquals("ClearRecipeMessage must invoke the bridge-safe clear hook once", 1, hooks);
-        org.junit.Assert.assertTrue("Non-bridge networks must retain SSN's original physical clear fallback",
+        org.junit.Assert.assertFalse("Original clear body must be replaced so it cannot reinsert a second copy",
             originalPhysicalClearRemains);
         assertSame("Crafting clear transformation must be idempotent", transformed,
             transformer.transform(CLEAR_RECIPE_TARGET.replace('/', '.'),
