@@ -1,7 +1,9 @@
 package com.mikael8367.projectestoragebridge.integration;
 
+import moze_intel.projecte.api.item.IItemEmc;
 import net.minecraft.init.Bootstrap;
 import net.minecraft.init.Items;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import org.junit.BeforeClass;
@@ -62,6 +64,50 @@ public class VirtualTemplateMatcherTest {
         ItemStack request = new ItemStack(Items.DYE, 1, 2);
 
         assertTrue(VirtualTemplateMatcher.findExactMatch(request, Collections.singletonList(learned)).isEmpty());
+    }
+
+    @Test
+    public void untaggedExternalEmcHolderIsRejectedBeforeItsCallbacksCanRun() {
+        ExternalEmcItem item = new ExternalEmcItem();
+        ItemStack stack = new ItemStack(item);
+
+        assertFalse("test item must have no NBT", stack.hasTagCompound());
+        assertFalse("untrusted IItemEmc items must remain physical",
+            VirtualKnowledgeNetworkHooks.isSafeVirtualTemplate(stack));
+        assertEquals("the safety check must not call external EMC methods", 0, item.callbackCalls);
+    }
+
+    @Test
+    public void ordinaryNbtFreeItemRemainsEligible() {
+        assertTrue(VirtualKnowledgeNetworkHooks.isSafeVirtualTemplate(new ItemStack(Items.DIAMOND)));
+    }
+
+    private static final class ExternalEmcItem extends Item implements IItemEmc {
+        private int callbackCalls;
+
+        @Override
+        public long addEmc(ItemStack stack, long amount) {
+            callbackCalls++;
+            return amount;
+        }
+
+        @Override
+        public long extractEmc(ItemStack stack, long amount) {
+            callbackCalls++;
+            return amount;
+        }
+
+        @Override
+        public long getStoredEmc(ItemStack stack) {
+            callbackCalls++;
+            return 0L;
+        }
+
+        @Override
+        public long getMaximumEmc(ItemStack stack) {
+            callbackCalls++;
+            return 1L;
+        }
     }
 
     @Test

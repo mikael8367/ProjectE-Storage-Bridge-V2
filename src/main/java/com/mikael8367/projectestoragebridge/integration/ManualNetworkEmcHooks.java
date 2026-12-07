@@ -107,6 +107,14 @@ public final class ManualNetworkEmcHooks {
         if (provider == null || emcProxy == null) {
             return insertNormally(master, stack, matcher);
         }
+        // Manual EMC credit must use the same pinned, audited ProjectE provider
+        // as virtual withdrawals. Unknown capability implementations can run
+        // arbitrary callbacks or mutate EMC outside the checks below; keep those
+        // deposits as ordinary physical SSN inserts instead.
+        if (!VirtualKnowledgeNetworkHooks.isTrustedProjectEDefaultProvider(provider)) {
+            logWarn("Manual EMC conversion rejected for a non-default ProjectE provider; using physical SSN storage.");
+            return insertNormally(master, stack, matcher);
+        }
 
         final long unitSellValue;
         try {

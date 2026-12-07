@@ -162,7 +162,11 @@ public final class VirtualKnowledgeNetworkHooks {
      * converting valuable container contents/data for the base item's EMC.
      */
     public static boolean isSafeVirtualTemplate(ItemStack stack) {
-        if (stack == null || stack.isEmpty() || stack.hasTagCompound()) {
+        // ProjectE EMCHelper.getEmcValue() calls IItemEmc.getStoredEmc() when
+        // the stack has no StoredEMC tag. That is an arbitrary third-party callback,
+        // so EMC-holder items must stay physical unless their callback is explicitly audited.
+        if (stack == null || stack.isEmpty() || stack.hasTagCompound()
+            || stack.getItem() instanceof IItemEmc) {
             return false;
         }
         try {

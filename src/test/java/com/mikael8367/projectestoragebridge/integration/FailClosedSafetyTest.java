@@ -55,6 +55,25 @@ public class FailClosedSafetyTest {
     }
 
     @Test
+    public void manualConversionRejectsUntrustedProjectEProvidersBeforeCredit() throws Exception {
+        String source = new String(Files.readAllBytes(Paths.get(
+            "src/main/java/com/mikael8367/projectestoragebridge/integration/ManualNetworkEmcHooks.java")),
+            StandardCharsets.UTF_8);
+        int guard = source.indexOf("!VirtualKnowledgeNetworkHooks.isTrustedProjectEDefaultProvider(provider)");
+        int conversion = source.indexOf("return convertDirectlyToEmc(", guard);
+        assertTrue("manual conversion must verify the pinned ProjectE provider", guard >= 0);
+        assertTrue("provider verification must happen before EMC conversion", conversion > guard);
+    }
+
+    @Test
+    public void virtualTemplateSafetyRejectsExternalEmcCallbacks() throws Exception {
+        String source = new String(Files.readAllBytes(Paths.get(
+            "src/main/java/com/mikael8367/projectestoragebridge/integration/VirtualKnowledgeNetworkHooks.java")),
+            StandardCharsets.UTF_8);
+        assertTrue(source.contains("stack.getItem() instanceof IItemEmc"));
+    }
+
+    @Test
     public void transmutationKnowledgeEventsAreRegistered() throws Exception {
         String source = new String(Files.readAllBytes(Paths.get(
             "src/main/java/com/mikael8367/projectestoragebridge/ProjectEStorageBridge.java")),

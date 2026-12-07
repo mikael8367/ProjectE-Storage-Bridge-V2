@@ -99,6 +99,8 @@ A ponte integra os itens conhecidos pelo jogador na Mesa de Transmutação aos r
 
 O saldo não é debitado ao abrir ou atualizar o terminal. A retirada virtual usa `TransmutationInventory.removeEmc` do ProjectE, respeitando as regras nativas de EMC e Klein Stars. Quando há estoque físico e virtual do mesmo item, a SSN é consultada primeiro; a parcela virtual pode completar uma retirada de clique esquerdo, desde que seja a mesma variante de item/NBT.
 
+**Proteção de compatibilidade:** itens que implementam `IItemEmc` (reservatórios de EMC) não entram no estoque virtual nem são convertidos manualmente. O ProjectE pode consultar o EMC armazenado nesses itens por callbacks externos; a ponte os mantém no armazenamento físico para não executar callbacks não auditados. A conversão manual também exige o provider padrão do ProjectE 1.12.2-PE1.4.1; providers substituídos por outros mods seguem o armazenamento físico normal.
+
 ### Conversão manual de depósitos
 
 A conversão é processada no servidor. O mod valida o valor de venda e os limites numéricos antes de alterar conhecimento ou saldo, credita o jogador que realizou a inserção e sincroniza o resultado com o cliente. A simulação da SSN informa que a pilha inteira pode ser aceita quando a conversão direta estiver disponível.
