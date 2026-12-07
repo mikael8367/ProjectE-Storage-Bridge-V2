@@ -193,6 +193,8 @@ public class QuarantinedConversionTransformerRegression20261206Test {
         org.objectweb.asm.Label end = new org.objectweb.asm.Label();
         method.visitCode();
         method.visitLabel(start);
+        method.visitInsn(Opcodes.ICONST_1);
+        method.visitVarInsn(Opcodes.ISTORE, 5);
         method.visitVarInsn(Opcodes.ALOAD, 2);
         method.visitMethodInsn(Opcodes.INVOKEVIRTUAL, TILE_MASTER, "request",
             "()" + ITEM_STACK_DESC, false);
@@ -215,6 +217,7 @@ public class QuarantinedConversionTransformerRegression20261206Test {
         method.visitLocalVariable("tileMaster", TILE_MASTER_DESC, null, start, end, 2);
         method.visitLocalVariable("message", "L" + REQUEST + ";", null, start, end, 3);
         method.visitLocalVariable("stack", ITEM_STACK_DESC, null, start, end, 4);
+        method.visitLocalVariable("sizeRequested", "I", null, start, end, 5);
         method.visitMaxs(0, 0);
         method.visitEnd();
         writer.visitEnd();

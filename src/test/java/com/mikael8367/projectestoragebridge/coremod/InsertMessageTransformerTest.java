@@ -220,14 +220,36 @@ public class InsertMessageTransformerTest {
     @Test
     public void transformsTheActualSimpleStorageNetworkCraftingResultAutoRestock() throws Exception {
         byte[] original = readDependencyClass(CRAFTING_RESTOCK_TARGET + ".class");
+        ClassNode originalNode = new ClassNode();
+        new ClassReader(original).accept(originalNode, 0);
+        StringBuilder bytecodeInfo = new StringBuilder("class=").append(originalNode.name);
+        for (Object object : originalNode.methods) {
+            MethodNode method = (MethodNode) object;
+            bytecodeInfo.append(" method=").append(method.name).append(method.desc);
+            if (method.localVariables != null) {
+                for (Object localObject : method.localVariables) {
+                    org.objectweb.asm.tree.LocalVariableNode local =
+                        (org.objectweb.asm.tree.LocalVariableNode) localObject;
+                    bytecodeInfo.append(" local[").append(local.name).append(":")
+                        .append(local.desc).append("@").append(local.index).append("]");
+                }
+            }
+            for (AbstractInsnNode instruction : method.instructions.toArray()) {
+                if (instruction instanceof MethodInsnNode) {
+                    MethodInsnNode call = (MethodInsnNode) instruction;
+                    bytecodeInfo.append(" call[").append(call.owner).append(".")
+                        .append(call.name).append(call.desc).append("]");
+                }
+            }
+        }
         InsertMessageTransformer transformer = new InsertMessageTransformer();
         byte[] transformed = transformer.transform(
             CRAFTING_RESTOCK_TARGET.replace('/', '.'),
             CRAFTING_RESTOCK_TARGET.replace('/', '.'),
             original
         );
-        assertNotSame("Craft output pickup must receive ProjectE virtual restocking",
-            original, transformed);
+        assertNotSame("Craft output pickup must receive ProjectE virtual restocking: "
+            + bytecodeInfo, original, transformed);
 
         ClassNode node = new ClassNode();
         new ClassReader(transformed).accept(node, 0);
