@@ -902,9 +902,9 @@ public final class VirtualKnowledgeNetworkHooks {
                     if (!canSafelyMergePlayerInventoryStacks(existing, pending)) {
                         continue;
                     }
-                int limit = Math.min(inventoryLimit, existing.getMaxStackSize());
-                int space = Math.max(0, limit - existing.getCount());
-                int moved = Math.min(space, pending.getCount());
+                    int limit = Math.min(inventoryLimit, existing.getMaxStackSize());
+                    int space = Math.max(0, limit - existing.getCount());
+                    int moved = Math.min(space, pending.getCount());
                     if (moved > 0) {
                         existing.grow(moved);
                         pending.shrink(moved);
