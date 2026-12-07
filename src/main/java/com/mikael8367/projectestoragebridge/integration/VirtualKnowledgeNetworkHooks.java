@@ -12,6 +12,9 @@ import moze_intel.projecte.utils.PlayerHelper;
 import moze_intel.projecte.utils.ItemHelper;
 import mrriegel.storagenetwork.data.ItemStackMatcher;
 import mrriegel.storagenetwork.block.master.TileMaster;
+import mrriegel.storagenetwork.gui.IStorageContainer;
+import mrriegel.storagenetwork.network.StackRefreshClientMessage;
+import mrriegel.storagenetwork.registry.PacketRegistry;
 import mrriegel.storagenetwork.util.UtilTileEntity;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.inventory.InventoryCrafting;
@@ -510,6 +513,100 @@ public final class VirtualKnowledgeNetworkHooks {
     }
 
     /**
+     * Handles SSN's shared clear path for the request-table X button and JEI recipe
+     * replacement. Physical ingredients are reinserted first; any remainder (most
+     * importantly EMC-created virtual stock) is returned to the player instead of
+     * being left in the matrix to contaminate the next recipe.
+     *
+     * @return true when this bridge-network clear path handled the request.
+     */
+    public static boolean clearBridgeCraftingRecipe(EntityPlayerMP player, boolean doRefresh) {
+        if (player == null || player.world == null || player.world.isRemote
+            || !(player.openContainer instanceof IStorageContainer)) {
+            return false;
+        }
+        IStorageContainer container = (IStorageContainer) player.openContainer;
+        TileMaster master = container.getTileMaster();
+        if (master == null || !TileGreenStorageCable.networkContainsBridgeCable(master)) {
+            return false;
+        }
+        InventoryCrafting matrix = container.getCraftMatrix();
+        if (matrix == null || matrix.getSizeInventory() < 9) {
+            logWarn("Could not inspect the SSN crafting matrix during clear; leaving the original clear routine untouched.");
+            return false;
+        }
+
+        for (int slot = 0; slot < 9; slot++) {
+            final ItemStack current;
+            try {
+                current = matrix.getStackInSlot(slot);
+            } catch (RuntimeException readError) {
+                logWarn("Could not inspect SSN crafting slot " + slot + " during clear; leaving it untouched.", readError);
+                continue;
+            }
+            if (current == null || current.isEmpty()) {
+                continue;
+            }
+
+            ItemStack snapshot = current.copy();
+            final int remaining;
+            try {
+                remaining = master.insertStack(snapshot.copy(), false);
+            } catch (RuntimeException insertError) {
+                // The network may have partially accepted before throwing. Do not
+                // issue a second copy or invoke SSN's original insertion again.
+                logWarn("SSN storage insertion was ambiguous while clearing crafting slot " + slot
+                    + "; the matrix item was left in place to avoid duplication.", insertError);
+                continue;
+            }
+            if (remaining < 0 || remaining > snapshot.getCount()) {
+                logWarn("SSN returned an invalid remainder while clearing crafting slot " + slot
+                    + "; the matrix item was left in place.");
+                continue;
+            }
+
+            ItemStack leftover = ItemStack.EMPTY;
+            if (remaining > 0) {
+                leftover = snapshot.copy();
+                leftover.setCount(remaining);
+            }
+            try {
+                matrix.setInventorySlotContents(slot, leftover);
+            } catch (RuntimeException setError) {
+                // Insertion already happened. Do not give the same stack to the
+                // player when matrix state cannot be verified.
+                logWarn("Could not update SSN crafting slot " + slot + " after network insertion; refusing a second delivery.", setError);
+                continue;
+            }
+            if (!leftover.isEmpty()) {
+                boolean returned = returnCraftingRemainderToPlayer(player, leftover);
+                if (returned) {
+                    try {
+                        matrix.setInventorySlotContents(slot, ItemStack.EMPTY);
+                    } catch (RuntimeException clearError) {
+                        logWarn("Ingredient was returned to the player but SSN crafting slot " + slot
+                            + " could not be cleared; inspect the matrix before retrying.", clearError);
+                    }
+                } else {
+                    logWarn("Could not verify delivery of the unaccepted ingredient from crafting slot "
+                        + slot + "; the remainder stays visible in the matrix.");
+                }
+            }
+        }
+
+        if (doRefresh) {
+            try {
+                List<ItemStack> list = master.getStacks();
+                PacketRegistry.INSTANCE.sendTo(new StackRefreshClientMessage(list, new ArrayList<>()), player);
+                player.openContainer.detectAndSendChanges();
+            } catch (RuntimeException refreshError) {
+                logWarn("Could not refresh SSN after clearing its crafting matrix.", refreshError);
+            }
+        }
+        return true;
+    }
+
+    /**
      * Completes SSN's post-craft ingredient refill as one synchronous operation.
      * It owns matrix placement so a virtual EMC debit is never separated from its
      * delivery check. The method always returns EMPTY after handling a valid matrix;
@@ -656,9 +753,9 @@ public final class VirtualKnowledgeNetworkHooks {
         return Math.min(expected, Math.max(0, actual.getCount()));
     }
 
-    private static void returnCraftingRemainderToPlayer(EntityPlayerMP player, ItemStack remainder) {
+    private static boolean returnCraftingRemainderToPlayer(EntityPlayerMP player, ItemStack remainder) {
         if (player == null || remainder == null || remainder.isEmpty()) {
-            return;
+            return true;
         }
         ItemStack pending = remainder.copy();
         try {
@@ -668,17 +765,20 @@ public final class VirtualKnowledgeNetworkHooks {
             // drop a guessed copy after an exception because that could duplicate it.
             logWarn("Could not verify delivery of an unplaced crafting ingredient to player inventory; no speculative drop was made.",
                 inventoryError);
-            return;
+            return false;
         }
         if (!pending.isEmpty()) {
             try {
                 if (player.dropItem(pending, false) == null) {
                     logWarn("Could not spawn the remaining crafting ingredient after inventory delivery.");
+                    return false;
                 }
             } catch (RuntimeException dropError) {
                 logWarn("Could not drop the remaining crafting ingredient after inventory delivery.", dropError);
+                return false;
             }
         }
+        return true;
     }
 
     /**
