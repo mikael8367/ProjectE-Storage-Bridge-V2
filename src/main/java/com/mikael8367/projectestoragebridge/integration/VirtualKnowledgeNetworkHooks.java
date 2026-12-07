@@ -176,12 +176,26 @@ public final class VirtualKnowledgeNetworkHooks {
             || stack.getItem() instanceof IItemEmc) {
             return false;
         }
-        try {
-            return !stack.serializeNBT().hasKey("ForgeCaps");
-        } catch (RuntimeException error) {
-            logWarn("Could not inspect item data before virtual EMC use; rejecting the template.", error);
+        return !hasForgeCapabilityPayload(stack);
+    }
+
+    private static boolean hasForgeCapabilityPayload(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
             return false;
         }
+        try {
+            return stack.serializeNBT().hasKey("ForgeCaps");
+        } catch (RuntimeException error) {
+            logWarn("Could not inspect item capabilities; treating the stack as capability-bearing.", error);
+            return true;
+        }
+    }
+
+    static boolean canSafelyMergePlayerInventoryStacks(ItemStack existing, ItemStack incoming) {
+        return existing != null && !existing.isEmpty()
+            && incoming != null && !incoming.isEmpty()
+            && isSafeVirtualTemplate(existing) && isSafeVirtualTemplate(incoming)
+            && ItemHandlerHelper.canItemStacksStack(existing, incoming);
     }
 
     /**
@@ -881,18 +895,20 @@ public final class VirtualKnowledgeNetworkHooks {
 
         try {
             int inventoryLimit = Math.max(1, player.inventory.getInventoryStackLimit());
-            for (int slot = 0; slot < player.inventory.mainInventory.size() && !pending.isEmpty(); slot++) {
-                ItemStack existing = player.inventory.mainInventory.get(slot);
-                if (existing == null || existing.isEmpty()
-                    || !ItemHandlerHelper.canItemStacksStack(existing, pending)) {
-                    continue;
-                }
+            boolean hasCapabilities = hasForgeCapabilityPayload(pending);
+            if (!hasCapabilities) {
+                for (int slot = 0; slot < player.inventory.mainInventory.size() && !pending.isEmpty(); slot++) {
+                    ItemStack existing = player.inventory.mainInventory.get(slot);
+                    if (!canSafelyMergePlayerInventoryStacks(existing, pending)) {
+                        continue;
+                    }
                 int limit = Math.min(inventoryLimit, existing.getMaxStackSize());
                 int space = Math.max(0, limit - existing.getCount());
                 int moved = Math.min(space, pending.getCount());
-                if (moved > 0) {
-                    existing.grow(moved);
-                    pending.shrink(moved);
+                    if (moved > 0) {
+                        existing.grow(moved);
+                        pending.shrink(moved);
+                    }
                 }
             }
             for (int slot = 0; slot < player.inventory.mainInventory.size() && !pending.isEmpty(); slot++) {
@@ -901,6 +917,11 @@ public final class VirtualKnowledgeNetworkHooks {
                     continue;
                 }
                 int limit = Math.min(inventoryLimit, pending.getMaxStackSize());
+                // A ForgeCaps payload belongs to the whole stack. Do not split it
+                // into multiple inventory stacks, which would clone that payload.
+                if (hasCapabilities && pending.getCount() > limit) {
+                    break;
+                }
                 int moved = Math.min(Math.max(1, limit), pending.getCount());
                 ItemStack placed = pending.copy();
                 placed.setCount(moved);
