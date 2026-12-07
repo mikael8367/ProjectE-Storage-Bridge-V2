@@ -74,6 +74,15 @@ public final class VirtualEmcCallbackGateTest {
     }
 
     @Test
+    public void malformedKleinStarMetadataAndStackCountsAreRejected() {
+        assertFalse(VirtualKnowledgeNetworkHooks.isValidKleinStarMetadataAndCount(-1, 1));
+        assertFalse(VirtualKnowledgeNetworkHooks.isValidKleinStarMetadataAndCount(6, 1));
+        assertFalse(VirtualKnowledgeNetworkHooks.isValidKleinStarMetadataAndCount(0, 0));
+        assertFalse(VirtualKnowledgeNetworkHooks.isValidKleinStarMetadataAndCount(0, 2));
+        assertTrue(VirtualKnowledgeNetworkHooks.isValidKleinStarMetadataAndCount(5, 1));
+    }
+
+    @Test
     public void exactKleinStarClassIsWhitelistedWithoutInstantiatingBaublesItem() {
         // ProjectE's KleinStar implements Baubles' IBauble. The item class literal is
         // sufficient to verify the exact-class allowlist without requiring Baubles at
