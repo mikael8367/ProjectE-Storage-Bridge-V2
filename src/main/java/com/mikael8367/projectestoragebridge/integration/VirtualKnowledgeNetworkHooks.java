@@ -895,8 +895,8 @@ public final class VirtualKnowledgeNetworkHooks {
 
         try {
             int inventoryLimit = Math.max(1, player.inventory.getInventoryStackLimit());
-            boolean hasCapabilities = hasForgeCapabilityPayload(pending);
-            if (!hasCapabilities) {
+            boolean safeToMergeOrSplit = isSafeVirtualTemplate(pending);
+            if (safeToMergeOrSplit) {
                 for (int slot = 0; slot < player.inventory.mainInventory.size() && !pending.isEmpty(); slot++) {
                     ItemStack existing = player.inventory.mainInventory.get(slot);
                     if (!canSafelyMergePlayerInventoryStacks(existing, pending)) {
@@ -917,9 +917,9 @@ public final class VirtualKnowledgeNetworkHooks {
                     continue;
                 }
                 int limit = Math.min(inventoryLimit, pending.getMaxStackSize());
-                // A ForgeCaps payload belongs to the whole stack. Do not split it
-                // into multiple inventory stacks, which would clone that payload.
-                if (hasCapabilities && pending.getCount() > limit) {
+                // Item NBT, EMC-holder state and ForgeCaps may belong to the whole
+                // stack. Do not split unsafe stacks into copies with duplicated data.
+                if (!safeToMergeOrSplit && pending.getCount() > limit) {
                     break;
                 }
                 int moved = Math.min(Math.max(1, limit), pending.getCount());
