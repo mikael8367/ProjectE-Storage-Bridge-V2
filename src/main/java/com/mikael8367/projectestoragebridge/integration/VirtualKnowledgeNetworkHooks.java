@@ -6,13 +6,16 @@ import moze_intel.projecte.api.ProjectEAPI;
 import moze_intel.projecte.api.capabilities.IKnowledgeProvider;
 import moze_intel.projecte.api.item.IItemEmc;
 import moze_intel.projecte.gameObjs.container.inventory.TransmutationInventory;
+import moze_intel.projecte.gameObjs.items.KleinStar;
 import moze_intel.projecte.utils.EMCHelper;
+import moze_intel.projecte.utils.PlayerHelper;
 import moze_intel.projecte.utils.ItemHelper;
 import mrriegel.storagenetwork.data.ItemStackMatcher;
 import mrriegel.storagenetwork.block.master.TileMaster;
 import mrriegel.storagenetwork.util.UtilTileEntity;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
+import net.minecraft.util.math.MathHelper;
 import net.minecraftforge.items.ItemHandlerHelper;
 import net.minecraftforge.items.IItemHandler;
 
@@ -188,17 +191,26 @@ public final class VirtualKnowledgeNetworkHooks {
             List<ItemStack> resultStacks = stackBuilder.getStacks();
 
             IKnowledgeProvider provider = player.getCapability(ProjectEAPI.KNOWLEDGE_CAPABILITY, null);
-            if (provider == null) {
+            if (!areProviderSlotsSafe(provider)) {
                 return resultStacks;
             }
 
+            // Validate immediately before ProjectE may consult any EMC item callbacks.
             TransmutationInventory transmutation = new TransmutationInventory(player);
             long availableEmc = transmutation.getAvailableEMC();
-            if (availableEmc <= 0L) {
+            if (!areProviderSlotsSafe(provider) || availableEmc <= 0L) {
                 return resultStacks;
             }
 
-            for (ItemStack known : provider.getKnowledge()) {
+            // A capability/item-handler mutation during the preceding callback fails closed.
+            if (!areProviderSlotsSafe(provider)) {
+                return resultStacks;
+            }
+            List<ItemStack> knowledge = provider.getKnowledge();
+            if (!areProviderSlotsSafe(provider) || knowledge == null) {
+                return resultStacks;
+            }
+            for (ItemStack known : knowledge) {
                 if (known == null || known.isEmpty()) {
                     continue;
                 }
@@ -256,14 +268,19 @@ public final class VirtualKnowledgeNetworkHooks {
 
         try {
             IKnowledgeProvider provider = player.getCapability(ProjectEAPI.KNOWLEDGE_CAPABILITY, null);
-            if (provider == null) {
+            if (!areProviderSlotsSafe(provider)) {
                 return physicalResult;
             }
 
             // ProjectE's hasKnowledge only tests item identity/metadata. Resolve from
             // its authoritative learned list instead, so client NBT can never become
-            // the template used to price or issue a virtual item.
-            ItemStack template = VirtualTemplateMatcher.findExactMatch(requested, provider.getKnowledge());
+            // the template used to price or issue a virtual item. Validate immediately
+            // before and after the provider callback; physical results stay untouched.
+            List<ItemStack> knowledge = provider.getKnowledge();
+            if (!areProviderSlotsSafe(provider) || knowledge == null) {
+                return physicalResult;
+            }
+            ItemStack template = VirtualTemplateMatcher.findExactMatch(requested, knowledge);
             if (!isSafeVirtualTemplate(template)) {
                 return physicalResult;
             }
@@ -281,9 +298,18 @@ public final class VirtualKnowledgeNetworkHooks {
                 return physicalResult;
             }
 
+            if (!areProviderSlotsSafe(provider)) {
+                return physicalResult;
+            }
             TransmutationInventory transmutation = new TransmutationInventory(player);
             long availableBefore = transmutation.getAvailableEMC();
+            if (!areProviderSlotsSafe(provider)) {
+                return physicalResult;
+            }
             BigInteger totalEmcBefore = getRawAvailableEmc(provider);
+            if (!areProviderSlotsSafe(provider)) {
+                return physicalResult;
+            }
             if (availableBefore < unitEmc) {
                 return physicalResult;
             }
@@ -322,66 +348,93 @@ public final class VirtualKnowledgeNetworkHooks {
             }
 
             long totalCost = Math.multiplyExact(unitEmc, (long) amount);
+            int resultCount = Math.addExact(physicalCount, amount);
             ItemStack result = physicalResult.isEmpty() ? template.copy() : physicalResult.copy();
-            result.setCount(physicalCount + amount);
+            result.setCount(resultCount);
 
-            // removeEmc handles ProjectE's provider EMC and Klein Star input slots.
-            RuntimeException debitError = null;
+            // Match ProjectE 1.12.2-PE1.4.1's source priority, but verify every
+            // IItemEmc extraction's returned amount against that exact source's
+            // pre/post balance. A short coherent extraction is restored only to
+            // that same unchanged source; ambiguous callbacks fail closed.
+            final List<VirtualEmcDebit.Step> debitPlan;
             try {
-                transmutation.removeEmc(totalCost);
-            } catch (RuntimeException error) {
-                // The call may throw before, during, or after mutating EMC. Measure
-                // the outcome once rather than assuming the debit did not happen.
-                debitError = error;
+                if (!areProviderSlotsSafe(provider)) {
+                    return physicalResult;
+                }
+                debitPlan = buildProjectEDebitPlan(provider, transmutation, totalCost);
+            } catch (RuntimeException planError) {
+                logWarn("Could not validate ProjectE EMC sources before virtual withdrawal; player="
+                    + player.getName() + ", item=" + template + ", requestedVirtualCount=" + amount
+                    + ", expectedCost=" + totalCost + ". No virtual EMC was debited.", planError);
+                return physicalResult;
+            }
+            // Recheck after planning and immediately before any debit callback. Each
+            // source also pins its original slot stack to reject slot swaps thereafter.
+            if (!areProviderSlotsSafe(provider)) {
+                return physicalResult;
+            }
+            VirtualEmcDebit.Result debitResult = VirtualEmcDebit.execute(debitPlan, totalCost);
+            if (debitResult.isDebited() && !debitResult.getFailures().isEmpty()) {
+                for (RuntimeException failure : debitResult.getFailures()) {
+                    logWarn("ProjectE default-provider setter threw after an exact final EMC debit was verified; "
+                        + "player=" + player.getName() + ", item=" + template + ". The verified withdrawal will be delivered once.",
+                        failure);
+                }
+            }
+            if (!debitResult.isDebited()) {
+                boolean aggregateRestored = !debitResult.wasAttempted();
+                if (debitResult.wasAttempted()) {
+                    try {
+                        aggregateRestored = totalEmcBefore.equals(getRawAvailableEmc(provider));
+                    } catch (RuntimeException readError) {
+                        logWarn("Could not verify aggregate EMC after a rejected virtual debit; player="
+                            + player.getName() + ", item=" + template + ".", readError);
+                    }
+                    syncProviderSafely(provider, player, "after a rejected virtual EMC debit");
+                }
+                boolean rollbackVerified = debitResult.isRollbackVerified() && aggregateRestored;
+                for (RuntimeException failure : debitResult.getFailures()) {
+                    logWarn("ProjectE source debit/rollback diagnostic; player=" + player.getName()
+                        + ", item=" + template + ", reason=" + debitResult.getReason() + ".", failure);
+                }
+                logWarn("Virtual withdrawal rejected before item delivery; player="
+                    + player.getName() + ", item=" + template + ", requestedVirtualCount=" + amount
+                    + ", expectedCost=" + totalCost + ", reason=" + debitResult.getReason()
+                    + ", sourceRollbackVerified=" + debitResult.isRollbackVerified()
+                    + ", aggregateRestored=" + aggregateRestored + ", rollbackVerified="
+                    + rollbackVerified + ". If rollback is not verified, inspect EMC before retrying.");
+                return physicalResult;
             }
 
             final BigInteger totalEmcAfter;
             try {
                 totalEmcAfter = getRawAvailableEmc(provider);
             } catch (RuntimeException readError) {
-                // An unreadable balance cannot prove whether a debit happened. Do not
-                // issue virtual items or guess a refund; log enough for reconciliation.
-                logWarn("Uncertain virtual withdrawal: cannot read EMC after debit attempt; player="
+                // Per-source checks passed, but an unreadable aggregate or callback
+                // effect prevents proving the whole-account delta. Do not issue items
+                // and do not reverse sources whose current state is now unknown.
+                logWarn("Uncertain virtual withdrawal: cannot read aggregate EMC after verified source debits; player="
                     + player.getName() + ", item=" + template + ", virtualCount=" + amount
                     + ", expectedCost=" + totalCost + ", EMC before=" + totalEmcBefore
-                    + ". Inspect the player and storage before retrying.", readError);
-                if (debitError != null) {
-                    logWarn("The same virtual withdrawal's EMC debit call also failed.", debitError);
-                }
+                    + ". No item or speculative refund was issued.", readError);
+                syncProviderSafely(provider, player, "after an uncertain virtual EMC debit");
                 return physicalResult;
             }
 
             if (!VirtualDebitVerification.isExactDebit(totalEmcBefore, totalEmcAfter, totalCost)) {
-                // A net balance change does not prove which operation caused it.
-                // Refunding it could duplicate EMC or fail partway through.
-                logWarn("Uncertain virtual withdrawal: unexpected EMC delta; player="
+                // A callback may have changed another source after the verified debit.
+                // Never refund this ambiguous aggregate delta or issue virtual items.
+                logWarn("Uncertain virtual withdrawal: verified source debits but aggregate EMC delta differs; player="
                     + player.getName() + ", item=" + template + ", virtualCount=" + amount
                     + ", expectedCost=" + totalCost + ", EMC before=" + totalEmcBefore
-                    + ", EMC after=" + totalEmcAfter
-                    + ". No automatic refund or virtual item was issued; inspect before retrying.");
-                if (debitError != null) {
-                    logWarn("The same virtual withdrawal's EMC debit call also failed.", debitError);
-                }
-                try {
-                    provider.sync(player);
-                } catch (RuntimeException syncError) {
-                    logWarn("Could not sync the ProjectE balance after an uncertain EMC debit.", syncError);
-                }
+                    + ", EMC after=" + totalEmcAfter + ". No item or speculative refund was issued.");
+                syncProviderSafely(provider, player, "after an unexpected aggregate EMC delta");
                 return physicalResult;
             }
-            if (debitError != null) {
-                // The aggregate debit matches, although this cannot prove atomicity
-                // across the provider, Klein Stars, delivery, and third-party callbacks.
-                logWarn("ProjectE reported an exact aggregate EMC debit after its call threw; completing item delivery.", debitError);
-            }
 
-            try {
-                provider.sync(player);
-            } catch (RuntimeException syncError) {
-                // Server-side debit is already committed. Do not suppress item delivery
-                // merely because the client sync packet failed.
-                logWarn("ProjectE EMC was debited, but its client sync failed.", syncError);
-            }
+            // Preserve ProjectE's scoreboard update performed by native removeEmc.
+            // Sync/scoreboard failures do not reverse an already verified debit.
+            syncProviderSafely(provider, player, "after a committed virtual EMC debit");
 
             // SSN delivers the result for both shift-click and cursor requests.
             // A separate delivery here could be repeated after a partial failure.
@@ -398,17 +451,339 @@ public final class VirtualKnowledgeNetworkHooks {
     }
 
     /**
+     * Builds the priority order used by the pinned ProjectE 1.12.2 release.
+     * When EMC is maxed, slot 8 is first; if the remainder exceeds provider EMC,
+     * slots 0..7 follow and provider EMC is last. Otherwise stars 0..7 are used
+     * only for the amount exceeding the provider balance.
+     */
+    private static List<VirtualEmcDebit.Step> buildProjectEDebitPlan(
+        final IKnowledgeProvider provider,
+        TransmutationInventory transmutation,
+        long totalCost
+    ) {
+        if (provider == null || transmutation == null || totalCost <= 0L
+            || !isTrustedProjectEDefaultProvider(provider)) {
+            throw new IllegalArgumentException("Invalid or untrusted ProjectE EMC debit request");
+        }
+        final IItemHandler inputs = provider.getInputAndLocks();
+        if (inputs == null || !areEmcSlotsSafe(inputs)) {
+            throw new IllegalStateException("ProjectE input slots contain an unsafe EMC item");
+        }
+        final long providerBalance = provider.getEmc();
+        if (providerBalance < 0L) {
+            throw new IllegalStateException("ProjectE provider EMC is negative");
+        }
+
+        List<VirtualEmcDebit.Step> plan = new ArrayList<>();
+        long remaining = totalCost;
+        if (!areEmcSlotsSafe(inputs)) {
+            throw new IllegalStateException("ProjectE input slots changed before availability check");
+        }
+        boolean maxedEmc = transmutation.hasMaxedEmc();
+        if (!areEmcSlotsSafe(inputs)) {
+            throw new IllegalStateException("ProjectE input slots changed during availability check");
+        }
+        if (maxedEmc) {
+            if (inputs.getSlots() <= 8) {
+                throw new IllegalStateException("ProjectE maxed EMC has no special slot 8");
+            }
+            ItemStack special = inputs.getStackInSlot(8);
+            if (special != null && !special.isEmpty() && special.getItem() instanceof IItemEmc) {
+                if (!areEmcSlotsSafe(inputs) || inputs.getStackInSlot(8) != special
+                    || !isTrustedKleinStarClass(special.getItem().getClass())) {
+                    throw new IllegalStateException("ProjectE slot 8 changed before EMC inspection");
+                }
+                KleinStar emc = (KleinStar) special.getItem();
+                long stored = emc.getStoredEmc(special);
+                if (stored < 0L) {
+                    throw new IllegalStateException("ProjectE star slot 8 has a negative EMC balance");
+                }
+                long fromSpecial = Math.min(remaining, stored);
+                if (fromSpecial > 0L) {
+                    plan.add(new VirtualEmcDebit.Step(
+                        new ProjectEStarSource(inputs, 8, special, emc), fromSpecial
+                    ));
+                    remaining -= fromSpecial;
+                }
+            }
+        }
+
+        if (remaining > providerBalance) {
+            long starEmcNeeded = remaining - providerBalance;
+            for (int slot = 0; slot < inputs.getSlots() && starEmcNeeded > 0L; slot++) {
+                if (slot == 8) {
+                    continue;
+                }
+                ItemStack star = inputs.getStackInSlot(slot);
+                if (star == null || star.isEmpty() || !(star.getItem() instanceof IItemEmc)) {
+                    continue;
+                }
+                if (!areEmcSlotsSafe(inputs) || inputs.getStackInSlot(slot) != star
+                    || !isTrustedKleinStarClass(star.getItem().getClass())) {
+                    throw new IllegalStateException("ProjectE input slot " + slot + " changed before EMC inspection");
+                }
+                KleinStar emc = (KleinStar) star.getItem();
+                long stored = emc.getStoredEmc(star);
+                if (stored < 0L) {
+                    throw new IllegalStateException("ProjectE star slot " + slot + " has a negative EMC balance");
+                }
+                long fromStar = Math.min(starEmcNeeded, stored);
+                if (fromStar > 0L) {
+                    plan.add(new VirtualEmcDebit.Step(
+                        new ProjectEStarSource(inputs, slot, star, emc), fromStar
+                    ));
+                    starEmcNeeded -= fromStar;
+                    remaining -= fromStar;
+                }
+            }
+            if (starEmcNeeded != 0L || remaining > providerBalance) {
+                throw new IllegalStateException("ProjectE sources cannot cover the requested EMC cost");
+            }
+        }
+
+        if (remaining > 0L) {
+            plan.add(new VirtualEmcDebit.Step(new ProjectEProviderSource(provider), remaining));
+        }
+        return plan;
+    }
+
+    /** The inspected ProjectE PE1.4.1 KleinStar methods mutate only this stack's StoredEMC NBT. */
+    static boolean isTrustedKleinStarClass(Class<?> itemClass) {
+        return itemClass == KleinStar.class;
+    }
+
+    /**
+     * PE1.4.1's default provider is package-private, so compare its exact binary
+     * class name and ProjectE class loader. Its inspected getEmc/setEmc bytecode is
+     * a plain field read/write with no callbacks; custom providers are never trusted.
+     */
+    static boolean isTrustedProjectEDefaultProvider(IKnowledgeProvider provider) {
+        return provider != null && isTrustedProjectEDefaultProviderClass(provider.getClass());
+    }
+
+    static boolean isTrustedProjectEDefaultProviderClass(Class<?> providerClass) {
+        return providerClass != null
+            && "moze_intel.projecte.impl.KnowledgeImpl$DefaultImpl".equals(providerClass.getName())
+            && providerClass.getClassLoader() == IKnowledgeProvider.class.getClassLoader();
+    }
+
+    /**
+     * Fail-closed callback gate. It deliberately inspects only handler structure and
+     * stack/item identities: no IItemEmc method is called until every slot is trusted.
+     */
+    static boolean areProviderSlotsSafe(IKnowledgeProvider provider) {
+        if (provider == null || !isTrustedProjectEDefaultProvider(provider)) {
+            return false;
+        }
+        try {
+            return areEmcSlotsSafe(provider.getInputAndLocks());
+        } catch (RuntimeException error) {
+            return false;
+        }
+    }
+
+    static boolean isSafeProviderClassAndSlots(Class<?> providerClass, IItemHandler inputs) {
+        return isTrustedProjectEDefaultProviderClass(providerClass) && areEmcSlotsSafe(inputs);
+    }
+
+    static boolean areEmcSlotsSafe(IItemHandler inputs) {
+        if (inputs == null) {
+            return false;
+        }
+        try {
+            int slots = inputs.getSlots();
+            if (slots < 0) {
+                return false;
+            }
+            for (int slot = 0; slot < slots; slot++) {
+                ItemStack stack = inputs.getStackInSlot(slot);
+                if (stack == null) {
+                    return false;
+                }
+                if (!stack.isEmpty() && stack.getItem() instanceof IItemEmc
+                    && !isTrustedKleinStarClass(stack.getItem().getClass())) {
+                    return false;
+                }
+            }
+            return true;
+        } catch (RuntimeException error) {
+            return false;
+        }
+    }
+
+    static final class ProjectEStarSource implements VirtualEmcDebit.Source {
+        private final IItemHandler inputs;
+        private final int slot;
+        private final ItemStack originalStack;
+        private final IItemEmc emc;
+
+        ProjectEStarSource(IItemHandler inputs, int slot, ItemStack originalStack, IItemEmc emc) {
+            this.inputs = inputs;
+            this.slot = slot;
+            this.originalStack = originalStack;
+            this.emc = emc;
+        }
+
+        @Override
+        public String description() {
+            Class<?> itemClass = originalStack.getItem().getClass();
+        return "ProjectE star input slot " + slot + " (" + itemClass.getName()
+            + (isTrustedKleinStarClass(itemClass) ? "; exact KleinStar" : "; restore unproven, addEmc disabled") + ")";
+        }
+
+        private ItemStack requireSameStack() {
+            ItemStack live = inputs.getStackInSlot(slot);
+            if (live == null || live != originalStack || live.isEmpty()
+                || live.getItem() != originalStack.getItem()) {
+                throw new IllegalStateException("ProjectE star source changed at input slot " + slot);
+            }
+            return live;
+        }
+
+        private boolean isVerifiedKleinStar(ItemStack live) {
+            return live != null && !live.isEmpty()
+                && isTrustedKleinStarClass(live.getItem().getClass())
+                && live.getItem() == originalStack.getItem();
+        }
+
+        @Override
+        public boolean canRestore() {
+            return isVerifiedKleinStar(originalStack);
+        }
+
+        @Override
+        public boolean canRecoverAfterThrow() {
+            return canRestore();
+        }
+
+        @Override
+        public long readBalance() {
+            ItemStack live = requireSameStack();
+            if (!isTrustedKleinStarClass(live.getItem().getClass())) {
+                throw new IllegalStateException("Refusing IItemEmc callback for a non-KleinStar item");
+            }
+            return ((KleinStar) live.getItem()).getStoredEmc(live);
+        }
+
+        @Override
+        public long extract(long requested, long expectedBefore) {
+            ItemStack live = requireSameStack();
+            if (!isTrustedKleinStarClass(live.getItem().getClass())) {
+                throw new IllegalStateException("Refusing IItemEmc callback for a non-KleinStar item");
+            }
+            KleinStar verified = (KleinStar) live.getItem();
+            if (verified.getStoredEmc(live) != expectedBefore) {
+                throw new IllegalStateException("ProjectE star changed before extraction at slot " + slot);
+            }
+            return verified.extractEmc(live, requested);
+        }
+
+        @Override
+        public boolean restore(long amount, long expectedAfter, long expectedBefore) {
+            ItemStack live = requireSameStack();
+            // Third-party IItemEmc.addEmc may have arbitrary side effects (including
+            // creating EMC elsewhere). Preserve extraction, but never call it to refund.
+            if (!isVerifiedKleinStar(live)) {
+                return false;
+            }
+            KleinStar verified = (KleinStar) live.getItem();
+            long current = verified.getStoredEmc(live);
+            if (amount <= 0L || current != expectedAfter || expectedBefore < expectedAfter
+                || expectedBefore - expectedAfter != amount) {
+                return false;
+            }
+            long maximum = verified.getMaximumEmc(live);
+            if (maximum < expectedBefore || maximum < current || maximum - current < amount) {
+                return false;
+            }
+            long added = verified.addEmc(live, amount);
+            ItemStack verifiedLive = requireSameStack();
+            return isVerifiedKleinStar(verifiedLive) && added == amount
+                && verified.getStoredEmc(verifiedLive) == expectedBefore;
+        }
+    }
+
+    private static final class ProjectEProviderSource implements VirtualEmcDebit.Source {
+        private final IKnowledgeProvider provider;
+
+        private ProjectEProviderSource(IKnowledgeProvider provider) {
+            this.provider = provider;
+        }
+
+        @Override
+        public String description() {
+            return "ProjectE provider EMC";
+        }
+
+        @Override
+        public long readBalance() {
+            return provider.getEmc();
+        }
+
+        @Override
+        public long extract(long requested, long expectedBefore) {
+            if (requested <= 0L || provider.getEmc() != expectedBefore || expectedBefore < requested) {
+                throw new IllegalStateException("ProjectE provider changed before EMC extraction");
+            }
+            provider.setEmc(expectedBefore - requested);
+            return requested;
+        }
+
+        @Override
+        public boolean canCommitAfterThrow() {
+            // Only the inspected PE1.4.1 DefaultImpl has a callback-free get/set
+            // pair. Custom capability providers remain fail-closed after any throw.
+            return isTrustedProjectEDefaultProvider(provider);
+        }
+
+        @Override
+        public boolean restore(long amount, long expectedAfter, long expectedBefore) {
+            // Provider capability callbacks have not been audited for safe compensation.
+            // Extraction remains available; never call setEmc speculatively to refund.
+            return false;
+        }
+    }
+
+    private static void syncProviderSafely(IKnowledgeProvider provider, EntityPlayerMP player, String context) {
+        try {
+            PlayerHelper.updateScore(
+                player, PlayerHelper.SCOREBOARD_EMC, MathHelper.floor((float) provider.getEmc())
+            );
+        } catch (RuntimeException scoreError) {
+            logWarn("Could not update ProjectE EMC scoreboard " + context + ".", scoreError);
+        }
+        try {
+            provider.sync(player);
+        } catch (RuntimeException syncError) {
+            logWarn("Could not sync ProjectE EMC " + context + ".", syncError);
+        }
+    }
+
+    /**
      * Raw EMC includes all ProjectE Klein Star input slots. The public
      * getAvailableEMC() value is capped at the table maximum and cannot verify
      * withdrawals made while the player's provider is already full.
      */
     private static BigInteger getRawAvailableEmc(IKnowledgeProvider provider) {
+        if (!isTrustedProjectEDefaultProvider(provider)) {
+            throw new IllegalStateException("Refusing raw EMC read from a non-default ProjectE provider");
+        }
+        final IItemHandler inputs = provider.getInputAndLocks();
+        if (!areEmcSlotsSafe(inputs)) {
+            throw new IllegalStateException("Refusing raw EMC read with an unsafe ProjectE input item");
+        }
         BigInteger total = BigInteger.valueOf(provider.getEmc());
-        IItemHandler inputs = provider.getInputAndLocks();
         for (int slot = 0; slot < inputs.getSlots(); slot++) {
+            if (!isTrustedProjectEDefaultProvider(provider) || !areEmcSlotsSafe(inputs)) {
+                throw new IllegalStateException("ProjectE provider or input slots changed during raw EMC read");
+            }
             ItemStack stack = inputs.getStackInSlot(slot);
-            if (!stack.isEmpty() && stack.getItem() instanceof IItemEmc) {
-                long stored = ((IItemEmc) stack.getItem()).getStoredEmc(stack);
+            if (stack != null && !stack.isEmpty() && stack.getItem() instanceof IItemEmc) {
+                if (!areEmcSlotsSafe(inputs) || inputs.getStackInSlot(slot) != stack
+                    || !isTrustedKleinStarClass(stack.getItem().getClass())) {
+                    throw new IllegalStateException("ProjectE input slot changed before raw EMC callback: " + slot);
+                }
+                long stored = ((KleinStar) stack.getItem()).getStoredEmc(stack);
                 if (stored > 0L) {
                     total = total.add(BigInteger.valueOf(stored));
                 }
