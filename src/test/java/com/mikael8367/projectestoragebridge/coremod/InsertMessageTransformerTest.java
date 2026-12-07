@@ -189,7 +189,7 @@ public class InsertMessageTransformerTest {
         for (Object methodObject : node.methods) {
             MethodNode method = (MethodNode) methodObject;
             if ("run".equals(method.name) && "()V".equals(method.desc)) {
-                new Analyzer<BasicValue>(new BasicVerifier()).analyze(node.name, method);
+                new Analyzer(new BasicVerifier()).analyze(node.name, method);
             }
         }
 
