@@ -106,7 +106,9 @@ public class VirtualKnowledgeStackListTest {
         different.setTagCompound(data);
 
         org.junit.Assert.assertTrue(VirtualKnowledgeNetworkHooks.sameExactPhysicalVariant(expected, same));
+        org.junit.Assert.assertTrue(VirtualKnowledgeNetworkHooks.sameExactSerializedVariant(expected, same));
         org.junit.Assert.assertFalse(VirtualKnowledgeNetworkHooks.sameExactPhysicalVariant(expected, different));
+        org.junit.Assert.assertFalse(VirtualKnowledgeNetworkHooks.sameExactSerializedVariant(expected, different));
         org.junit.Assert.assertFalse(VirtualKnowledgeNetworkHooks.sameExactPhysicalVariant(
             expected, new ItemStack(Items.GOLD_INGOT)));
     }
